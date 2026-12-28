@@ -1,22 +1,26 @@
 // Copyright (c) GooGuTeam. License under MIT License. See LICENSE in the project root for license information.
 
+using System.Text.RegularExpressions;
 using g0v0.Server.Stable.Objects.Chats;
 using g0v0.Server.Stable.Objects.Players;
 using g0v0.Server.Stable.Objects.Rooms;
-using g0v0.Server.Stable.Packets;
 using g0v0.Server.Stable.Services;
+using Match = g0v0.Server.Stable.Packets.Match;
 using StableRoom = g0v0.Server.Stable.Objects.Rooms.Room;
 
 namespace g0v0.Server.Stable.Manager;
 
 public sealed partial class RoomManager
 {
+    // osu!tourney displays rooms as "acronym: (team one) vs (team two)".
+    private const string TeamName = @"(?:\(\s*[^\s()（）][^()（）]*\)|（\s*[^\s()（）][^()（）]*）)";
+
     /// <inheritdoc/>
     public async Task<IRoom?> CreateTournamentRoomAsync(IPlayer player, string name)
     {
         return GetPlayerRoom(player) is not null
             ? null
-            : await CreateRoomCoreAsync(player, new Match { Name = name, MapId = -1 }, tournamentMode: true).ConfigureAwait(false);
+            : await CreateRoomCoreAsync(player, new Match { Name = name, MapId = -1 }, tournamentMode: TournamentName().IsMatch(name)).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -53,4 +57,7 @@ public sealed partial class RoomManager
             _membershipLock.Release();
         }
     }
+
+    [GeneratedRegex(@"\A[^\s:：()（）][^:：()（）]*[:：]\s*" + TeamName + @"\s*vs\.?\s*" + TeamName + @"\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex TournamentName();
 }

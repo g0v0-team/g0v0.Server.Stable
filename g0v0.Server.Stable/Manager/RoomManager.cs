@@ -388,7 +388,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
             using IServiceScope configurationScope = _scopes.CreateScope();
             StableConfig config = configurationScope.ServiceProvider.GetService<g0v0.Server.Common.Configuration.ConfigManager>()?.TryGet<StableConfig>() ?? new StableConfig();
             if (!CanJoin(host) || !StableRoom.ValidSettings(settings)
-                || (tournamentMode && _rooms.Values.Count(room => room.IsTournament && room.CreatorId == host.Id) >= config.MaxActiveTournamentRooms))
+                || (tournamentMode && _rooms.Values.Count(room => room.TournamentMode && room.CreatorId == host.Id) >= config.MaxActiveTournamentRooms))
             {
                 host.Enqueue(new PacketMatchJoinFail());
                 return null;
@@ -408,7 +408,6 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
             IRoomRepository repository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
             DatabaseRoom stored = await repository.CreateRoom(
                 new MultiplayerRoom(0) { Settings = StableRoom.ToRoomSettings(normalized, StableRoom.InitialSize(settings, tournamentMode)) }, host.Id, ServerIdentify.Stable, G0V0RoomCategory.Realtime, tournamentMode).ConfigureAwait(false);
-            stored.TournamentMode = tournamentMode;
             StableRoom? room = null;
             try
             {

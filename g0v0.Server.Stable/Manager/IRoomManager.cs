@@ -109,7 +109,7 @@ public interface IRoomManager
     /// <returns>A task representing completion of the operation.</returns>
     Task InviteAsync(IPlayer player, int userId);
 
-    /// <summary>Creates and joins a tournament room, enforcing the per-account room limit.</summary>
+    /// <summary>Creates a room for !mp make, enabling tournament mode for matching titles.</summary>
     /// <param name="player">The creating session.</param>
     /// <param name="name">The room title.</param>
     /// <returns>The created room, or null when creation was rejected.</returns>

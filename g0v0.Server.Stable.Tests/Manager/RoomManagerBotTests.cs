@@ -234,19 +234,19 @@ public partial class RoomManagerTests
         Player host = Player(1);
         for (int i = 0; i < 4; i++)
         {
-            IRoom? room = await _rooms.CreateTournamentRoomAsync(host, $"Tournament {i}");
+            IRoom? room = await _rooms.CreateTournamentRoomAsync(host, $"Cup {i}: (A) vs (B)");
             Assert.That(room, Is.Not.Null);
             Assert.That(room!.Slots.Count(slot => slot.Status == SlotStatus.Open), Is.EqualTo(7));
             await _rooms.LeaveRoomAsync(host);
             Assert.That(_rooms.GetRoom(room.MatchId), Is.SameAs(room));
         }
 
-        Assert.That(await _rooms.CreateTournamentRoomAsync(host, "Fifth room"), Is.Null);
+        Assert.That(await _rooms.CreateTournamentRoomAsync(host, "Fifth: (A) vs (B)"), Is.Null);
         Assert.That(_rooms.GetAllRooms(), Has.Count.EqualTo(4));
         IRoom first = _rooms.GetAllRooms()[0];
         await _rooms.JoinRoomAsync(host, first.MatchId, string.Empty);
         await CommandAsync(host, first, "close");
-        Assert.That(await _rooms.CreateTournamentRoomAsync(host, "Replacement"), Is.Not.Null);
+        Assert.That(await _rooms.CreateTournamentRoomAsync(host, "Replacement: (A) vs (B)"), Is.Not.Null);
     }
 
     [Test]
@@ -308,7 +308,7 @@ public partial class RoomManagerTests
     {
         Player creator = Player(1);
         Player guest = Player(2);
-        IRoom room = (await _rooms.CreateTournamentRoomAsync(creator, "Tournament"))!;
+        IRoom room = (await _rooms.CreateTournamentRoomAsync(creator, "Cup: (A) vs (B)"))!;
         await _rooms.JoinRoomAsync(guest, room.MatchId, string.Empty);
         await _rooms.LeaveRoomAsync(creator);
         Assert.That(room.Host, Is.SameAs(guest));

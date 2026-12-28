@@ -49,8 +49,8 @@ public sealed partial class Room : IRoom, IDisposable
         RoomId = stored.Id;
         CreatorId = stored.HostId ?? 0;
         _hostUserId = stored.HostId;
-        IsTournament = stored.TournamentMode;
-        _size = Math.Clamp(stored.MaxParticipants ?? InitialSize(settings, IsTournament), 2, 16);
+        TournamentMode = stored.TournamentMode;
+        _size = Math.Clamp(stored.MaxParticipants ?? InitialSize(settings, TournamentMode), 2, 16);
         foreach (RoomSlot slot in _slots.Skip(_size))
         {
             slot.Status = SlotStatus.Locked;
@@ -97,6 +97,9 @@ public sealed partial class Room : IRoom, IDisposable
 
     /// <inheritdoc/>
     public bool IsDisposed { get; private set; }
+
+    /// <inheritdoc/>
+    public bool TournamentMode { get; }
 
     /// <inheritdoc/>
     public Match GetMatch(bool includePassword = false)
@@ -606,7 +609,7 @@ public sealed partial class Room : IRoom, IDisposable
         _manager.ForgetPlayer(player, this);
         if (!_slots.Any(other => other.Player != null))
         {
-            if (IsTournament && !_closing)
+            if (TournamentMode && !_closing)
             {
                 Host = null;
                 _hostUserId = CreatorId;

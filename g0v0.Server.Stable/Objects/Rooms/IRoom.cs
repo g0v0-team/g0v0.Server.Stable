@@ -63,6 +63,9 @@ public interface IRoom
     /// </summary>
     bool IsDisposed { get; }
 
+    /// <summary>Gets a value indicating whether the stored room is a tournament room.</summary>
+    bool TournamentMode { get; }
+
     /// <summary>
     /// Copies the wire state, optionally revealing the password to room members.
     /// </summary>

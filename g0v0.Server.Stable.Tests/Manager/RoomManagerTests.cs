@@ -53,9 +53,9 @@ public partial class RoomManagerTests
         _nextItemId = 0;
         _repository = new Mock<IRoomRepository>();
         _repository.Setup(repository => repository.CreateRoom(It.IsAny<MultiplayerRoom>(), It.IsAny<int>(), It.IsAny<ServerIdentify>(), It.IsAny<G0V0RoomCategory>(), It.IsAny<bool>()))
-            .ReturnsAsync((MultiplayerRoom room, int host, ServerIdentify source, G0V0RoomCategory category, bool _) =>
+            .ReturnsAsync((MultiplayerRoom room, int host, ServerIdentify source, G0V0RoomCategory category, bool tournamentMode) =>
             {
-                DatabaseRoom stored = new() { Id = ++_nextRoomId, Name = room.Settings.Name, HostId = host, Password = room.Settings.Password, MaxParticipants = room.Settings.MaxParticipants, Category = category, Source = source };
+                DatabaseRoom stored = new() { Id = ++_nextRoomId, Name = room.Settings.Name, HostId = host, Password = room.Settings.Password, MaxParticipants = room.Settings.MaxParticipants, Category = category, Source = source, TournamentMode = tournamentMode };
                 return stored;
             });
         _repository.Setup(repository => repository.AddUserToRoom(It.IsAny<long>(), It.IsAny<int>()))
@@ -467,6 +467,27 @@ public partial class RoomManagerTests
         await SendAsync(host, new PacketMatchSkipRequest());
         await SendAsync(host, new PacketMatchSkipRequest());
         Assert.That(Packets(host).OfType<ServerPackets.PacketMatchPlayerSkipped>().Single().SlotId, Is.EqualTo(7));
+    }
+
+    [TestCase("OWC: (China) vs (Japan)", true)]
+    [TestCase("春季杯：（红 队） VS. （蓝 队）", true)]
+    [TestCase("Practice", false)]
+    [TestCase("Cup: Team A vs Team B", false)]
+    [TestCase("Cup: ( ) vs (B)", false)]
+    [TestCase("Cup: (A) vs (B) extra", false)]
+    [TestCase("(A) vs (B)", false)]
+    public async Task MakePersistsTournamentModeOnlyForMatchTitles(string name, bool tournament)
+    {
+        Player host = Player(1);
+        string? reply = await _services.GetRequiredService<BanchoBot>().ProcessAsync(host, channel: null, $"!mp make {name}");
+        IRoom room = _rooms.GetPlayerRoom(host)!;
+        Assert.That(room.TournamentMode, Is.EqualTo(tournament));
+        Assert.That(reply, Does.StartWith(tournament ? "Created tournament room" : "Created room"));
+        _repository.Verify(
+            repository => repository.CreateRoom(It.Is<MultiplayerRoom>(match => match.Settings.Name == name), host.Id, ServerIdentify.Stable, G0V0RoomCategory.Realtime, tournament),
+            Times.Once);
+        await _rooms.LeaveRoomAsync(host);
+        Assert.That(room.IsDisposed, Is.EqualTo(!tournament));
     }
 
     [Test]

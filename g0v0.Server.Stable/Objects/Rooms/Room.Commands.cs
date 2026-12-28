@@ -28,8 +28,6 @@ public sealed partial class Room
     private bool _joinsLocked;
     private bool _closing;
 
-    internal bool IsTournament { get; }
-
     internal int CreatorId { get; }
 
     // RoomManager holds its membership gate and this room's lock for the entire command.

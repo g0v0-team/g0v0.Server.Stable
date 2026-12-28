@@ -22,6 +22,7 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
 
     private const string MultiplayerHelp = """
         !mp make <name> | close | settings | name <name> | password [password]
+        Tournament format: !mp make Cup: (Team A) vs (Team B)
         !mp size <2-16> | set <0|2> | lock | unlock
         !mp host|invite|kick|ban|addref|removeref <username|#userid> | listrefs
         !mp move <username|#userid> <slot> | team <username|#userid> <red|blue>
@@ -161,6 +162,6 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
 
         Objects.Rooms.IRoom? room = await rooms.CreateTournamentRoomAsync(player, name).ConfigureAwait(false);
         return room is null ? "Could not create a room. Leave your current room and check the active tournament room limit."
-            : FormattableString.Invariant($"Created tournament room {room.RoomId}: {name} (match {room.MatchId}).");
+            : FormattableString.Invariant($"Created {(room.TournamentMode ? "tournament room" : "room")} {room.RoomId}: {name} (match {room.MatchId}).");
     }
 }
