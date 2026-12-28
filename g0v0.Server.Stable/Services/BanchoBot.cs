@@ -54,7 +54,7 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
             return null;
         }
 
-        string[] tokens = message[1..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        string[] tokens = Tokenize(message);
         if (tokens.Length == 0)
         {
             return null;
@@ -75,6 +75,11 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
     internal static bool IsMultiplayerCommand(string message)
         => message.StartsWith("!mp", StringComparison.OrdinalIgnoreCase) && (message.Length == 3 || char.IsWhiteSpace(message[3]));
 
+    internal static bool IsPasswordCommand(string message)
+        => message.StartsWith('!') && Tokenize(message) is [string command, string action, ..]
+            && string.Equals(command, "mp", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(action, "password", StringComparison.OrdinalIgnoreCase);
+
     internal static IEnumerable<string> SplitReply(string text, int limit)
     {
         limit = limit > 0 ? limit : ChatConfig.DefaultMessageLengthLimit;
@@ -93,6 +98,8 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
             }
         }
     }
+
+    private static string[] Tokenize(string message) => message[1..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
     private static string Help(string[] args) => args.FirstOrDefault()?.TrimStart('!').ToLowerInvariant() switch
     {

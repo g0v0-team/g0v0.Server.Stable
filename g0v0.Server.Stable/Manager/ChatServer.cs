@@ -175,6 +175,13 @@ public partial class ChatServer(
             return [];
         }
 
+        // The password is sent to seated players via S91. Only the bot's reply belongs in chat.
+        if (BanchoBot.IsPasswordCommand(message))
+        {
+            await HandleBotCommandAsync(player, channel, message, response).ConfigureAwait(false);
+            return response.ToArray();
+        }
+
         await StoreChannelMessageAsync(channel.ChannelId, player.Id, message).ConfigureAwait(false);
 
         PacketSendMessage packet = new()

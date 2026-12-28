@@ -116,6 +116,22 @@ public partial class RoomManagerTests
     }
 
     [Test]
+    public async Task PasswordCommandDoesNotExposeTheSecretInChatOrHistory()
+    {
+        (Player host, Player guest, IRoom room) = await PairAsync(tournament: true);
+        Player observer = Player(4, tournament: true);
+        await SendAsync(observer, new PacketTournamentJoinMatchChannel { MatchId = room.MatchId });
+        ClearQueues();
+        const string command = "!MP   Password test-secret";
+        await SendAsync(host, new PacketSendPublicMessage { Message = new Message { Recipient = "#multiplayer", Text = command } });
+        Assert.That(Packets(guest).OfType<ServerPackets.PacketMatchChangePassword>().Single().NewPassword, Is.EqualTo("test-secret"));
+        IPacket[] packets = Packets(observer);
+        Assert.That(packets.OfType<ServerPackets.PacketMatchChangePassword>(), Is.Empty);
+        Assert.That(packets.OfType<ServerPackets.PacketSendMessage>().Single().Message.Text, Is.EqualTo("Room password updated."));
+        _chatRepository.Verify(repository => repository.CreateMessageAsync(room.Channel.ChannelId!.Value, host.Id, command, MessageType.Plain, null), Times.Never);
+    }
+
+    [Test]
     public async Task SettingsNeverDisclosePasswordAndInvitationsRespectPrivateMessagePrivacy()
     {
         (Player host, Player guest, IRoom room) = await PairAsync();
