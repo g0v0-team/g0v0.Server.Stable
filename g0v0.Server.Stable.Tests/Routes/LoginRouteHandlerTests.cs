@@ -111,6 +111,26 @@ public class LoginRouteHandlerTests
         _logins.Verify(logins => logins.GetSessionAsync(1, "stable", clientHash, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [TestCase(false, false, 1)]
+    [TestCase(false, true, 5)]
+    [TestCase(true, false, 33)]
+    [TestCase(true, true, 37)]
+    public async Task TournamentPrivilegeIsSessionSpecificAndDoesNotChangePresenceMode(bool tourney, bool supporter, int expected)
+    {
+        _verification.EnableSessionVerification = false;
+        _user.IsSupporter = supporter;
+        string body = tourney ? Body().Replace("b20261024|", "b20261024tourney|", StringComparison.Ordinal) : Body();
+        DefaultHttpContext context = await Login(body);
+        using MemoryStream response = new(((MemoryStream)context.Response.Body).ToArray());
+        IPacket[] packets = PacketConvert.DeserializeAll(response, new PacketFacade());
+        IPlayer player = _players.GetPlayer(context.Response.Headers["cho-token"].ToString())!;
+        Assert.That(player.IsTourneyClient, Is.EqualTo(tourney));
+        Assert.That((int)player.Privileges, Is.EqualTo(expected));
+        Assert.That((int)packets.OfType<PacketPrivileges>().Single().Privileges, Is.EqualTo(expected));
+        Assert.That(packets.OfType<PacketUserPresence>().Single().PackedPrivilegesMode, Is.EqualTo(expected & 31));
+        Assert.That(_user.IsSupporter, Is.EqualTo(supporter));
+    }
+
     [Test]
     public async Task TrustedDeviceLogsInAndReceivesAValidSessionToken()
     {

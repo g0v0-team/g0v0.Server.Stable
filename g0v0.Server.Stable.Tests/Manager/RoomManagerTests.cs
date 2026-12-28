@@ -549,6 +549,7 @@ public partial class RoomManagerTests
         IRoom room = await CreateTournamentAsync(host);
         await CommandAsync(host, room, "password", "secret");
         Player observer = Player(2, tournament: true);
+        observer.Privileges = ClientPrivileges.Player | ClientPrivileges.Tournament;
         await SendAsync(observer, new PacketJoinLobby());
         await SendAsync(observer, new PacketTournamentJoinMatchChannel { MatchId = room.MatchId });
         Assert.That(Packets(observer).OfType<ServerPackets.PacketUpdateMatch>().Single().Match.Password, Is.Empty);

@@ -31,5 +31,10 @@ public enum ClientPrivileges
     /// <summary>
     /// Developer.
     /// </summary>
-    Developer = 16
+    Developer = 16,
+
+    /// <summary>
+    /// Tournament tools for this session.
+    /// </summary>
+    Tournament = 32
 }

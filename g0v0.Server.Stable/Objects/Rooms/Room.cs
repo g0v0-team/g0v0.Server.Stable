@@ -105,7 +105,7 @@ public sealed partial class Room : IRoom, IDisposable
     /// <inheritdoc/>
     public bool CanObserve(IPlayer player) => TournamentMode && !IsDisposed && !_manager.IsExpired(this)
         && player is { IsOnline: true, IsRestricted: false, IsTourneyClient: true }
-        && player.Privileges.HasFlag(ClientPrivileges.Supporter)
+        && (player.Privileges.HasFlag(ClientPrivileges.Tournament) || player.Privileges.HasFlag(ClientPrivileges.Supporter))
         && !_bannedUsers.Contains(player.Id);
 
     /// <inheritdoc/>

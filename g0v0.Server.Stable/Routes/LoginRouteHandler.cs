@@ -143,13 +143,6 @@ public class LoginRouteHandler(
         }
 
         bool tourney = login.Version.Stream == OsuReleaseChannel.Tourney;
-        if (tourney && !user.IsSupporter)
-        {
-            audit.LoginSuccess = false;
-            await logins.RecordAsync(session: null, device: null, audit, cancellation);
-            return Failure(context, "needs-supporter", LoginFailureReason.NeedsSupporter, "A supporter account is required for tournament clients.");
-        }
-
         IPlayer? online = players.GetPlayerAllInstances(user.Id).FirstOrDefault(player => !player.IsTourneyClient);
         if (!tourney && online != null && now - online.LastReceiveTime < TimeSpan.FromSeconds(10))
         {
@@ -210,6 +203,11 @@ public class LoginRouteHandler(
             UtcOffset = login.UtcOffset
         };
         ClientPrivileges privileges = user.IsSupporter ? ClientPrivileges.Player | ClientPrivileges.Supporter : ClientPrivileges.Player;
+        if (tourney)
+        {
+            privileges |= ClientPrivileges.Tournament;
+        }
+
         PacketUserPresence presence = new()
         {
             UserId = user.Id,
