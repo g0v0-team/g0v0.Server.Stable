@@ -242,6 +242,14 @@ public sealed partial class Room : IRoom, IDisposable
         await scope.ServiceProvider.GetRequiredService<IRoomRepository>()
             .UpdateRoomSettings(RoomId, ToRoomSettings(next, _size)).ConfigureAwait(false);
         _match = next;
+
+        // MatchSetup preserves the previous password on S26 and only replaces it on S91.
+        PacketMatchChangePassword changed = new() { NewPassword = next.Password ?? string.Empty };
+        foreach (RoomSlot slot in _slots)
+        {
+            slot.Player?.Enqueue(changed);
+        }
+
         BroadcastState();
     }
 

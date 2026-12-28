@@ -622,6 +622,38 @@ public partial class RoomManagerTests
         }
     }
 
+    [Test]
+    public async Task PasswordChangesAndClearsReachOnlySeatedPlayers()
+    {
+        (Player host, Player guest, IRoom room) = await PairAsync(tournament: true);
+        Player observer = Player(4, tournament: true);
+        Player lobby = Player(5);
+        await SendAsync(observer, new PacketTournamentJoinMatchChannel { MatchId = room.MatchId });
+        await SendAsync(lobby, new PacketJoinLobby());
+        ClearQueues();
+        Match settings = Settings();
+        settings.Password = "new password";
+        await SendAsync(guest, new PacketMatchChangePassword { Match = settings });
+        Assert.That(Packets(host).OfType<ServerPackets.PacketMatchChangePassword>(), Is.Empty);
+        await SendAsync(host, new PacketMatchChangePassword { Match = settings });
+        await CommandAsync(host, room, "password");
+        foreach (Player member in new[] { host, guest })
+        {
+            Assert.That(
+                Packets(member).OfType<ServerPackets.PacketMatchChangePassword>().Select(packet => packet.NewPassword),
+                Is.EqualTo(["new password", string.Empty]));
+        }
+
+        foreach (Player viewer in new[] { observer, lobby })
+        {
+            IPacket[] packets = Packets(viewer);
+            Assert.That(packets.OfType<ServerPackets.PacketMatchChangePassword>(), Is.Empty);
+            Assert.That(
+                packets.OfType<ServerPackets.PacketUpdateMatch>().Select(update => update.Match.Password),
+                Is.EqualTo([string.Empty, null]));
+        }
+    }
+
     [TestCase("new secret")]
     [TestCase("a%20b")]
     [TestCase("联赛 /?#%+")]
@@ -909,11 +941,20 @@ public partial class RoomManagerTests
         return _rooms.GetPlayerRoom(host) ?? throw new AssertionException("Room creation failed.");
     }
 
-    private async Task<(Player Host, Player Guest, IRoom Room)> PairAsync()
+    private async Task<IRoom> CreateTournamentAsync(Player host)
+    {
+        IRoom room = (await _rooms.CreateTournamentRoomAsync(host, "Cup: (A) vs (B)"))!;
+        Match settings = Settings();
+        settings.Name = room.GetMatch().Name;
+        await SendAsync(host, new PacketMatchChangeSettings { Match = settings });
+        return room;
+    }
+
+    private async Task<(Player Host, Player Guest, IRoom Room)> PairAsync(bool tournament = false)
     {
         Player host = Player(1);
         Player guest = Player(2);
-        IRoom room = await CreateAsync(host);
+        IRoom room = tournament ? await CreateTournamentAsync(host) : await CreateAsync(host);
         await SendAsync(guest, new PacketJoinMatch { MatchId = room.MatchId });
         ClearQueues();
         return (host, guest, room);
