@@ -115,7 +115,7 @@ Entrypoint: `g0v0.Server.Stable/Program.cs`. `ConfigureServices` registers `IPat
 
 - `PlayerManager` owns token and user-ID indexes under a `Lock`. Each account can have multiple tournament sessions and one regular session. `GetPlayer(int)` prefers the regular session; `GetPlayer(string)` selects an exact token; `GetPlayerAllInstances(int)` returns every session of an account.
 - Registering a new regular session replaces the previous regular session. Presence is represented by the preferred session and hides restricted players from other users. Removal checks object identity, so an old session cannot remove its replacement.
-- Spectator relationships use **session object identity**, not only account IDs. Both sessions must be registered; self-spectating and restricted endpoints are rejected. Switching hosts removes the previous relationship, updates fellow spectators, and notifies the host. Removing a session also clears its spectator relationships.
+- Spectator relationships use **session object identity**, not only account IDs. Both sessions must be registered; self-spectating and restricted endpoints are rejected. Switching hosts removes the previous relationship, queues the new host’s S11 before frames, updates fellow spectators, and notifies the host. Removing a session also clears its spectator relationships.
 - `Player` owns a locked queue of already-serialized outgoing packets. Callbacks enqueue presence/stats/spectator events for the next HTTP poll. Frame forwarding uses the manager's current watcher set and preserves the raw replay payload.
 - `PacketLogout` disconnects chat before removing the session. It clears `User.IsOnline` and updates `LastVisit` only after the account's final session has gone.
 

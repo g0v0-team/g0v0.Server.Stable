@@ -99,6 +99,30 @@ public class PlayerActionsTests
     }
 
     [Test]
+    public async Task StartingSpectatingQueuesCurrentStatsBeforeFramesEvenWhenSwitchingMidSong()
+    {
+        Player first = Add(1);
+        Player host = Add(2);
+        Player watcher = Add(3);
+        await watcher.WatchPlayer(first);
+        const string checksum = "0123456789abcdef0123456789abcdef";
+        await host.ChangePlayerActivityAsync(new Activity { MapId = 42, MapHash = checksum, Mode = 3 }, LegacyMods.Random);
+        Drain();
+
+        await new PacketStartSpectating { TargetId = host.Id }.Handle(watcher, _facade);
+        await host.SendFrames(new ReplayFrameBundle { Sequence = 12 });
+        IPacket[] packets = Read(watcher);
+        PacketUserStats stats = packets.OfType<PacketUserStats>().Single();
+        Assert.That(stats.UserId, Is.EqualTo(host.Id));
+        Assert.That(stats.MapId, Is.EqualTo(42));
+        Assert.That(stats.MapHash, Is.EqualTo(checksum));
+        Assert.That(stats.Mode, Is.EqualTo(3));
+        Assert.That(stats.Mods, Is.EqualTo(LegacyMods.Random));
+        Assert.That(Array.IndexOf(packets, stats), Is.LessThan(Array.FindIndex(packets, packet => packet is ServerFrames)));
+        Assert.That(Read(first).OfType<PacketUserStats>(), Is.Empty);
+    }
+
+    [Test]
     public async Task SwitchingSpectatorTargetsDetachesThePreviousHost()
     {
         Player first = Add(1);

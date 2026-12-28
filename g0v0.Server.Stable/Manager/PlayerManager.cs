@@ -158,6 +158,9 @@ public partial class PlayerManager : IPlayerManager
             }
 
             StopWatching(source, updateSourceChannel: false);
+
+            // Stable clears the target's beatmap on a switch. Queue S11 before any replay frames.
+            source.OnPlayerChangeActivity(target);
             _spectating.Add(source, target);
             if (!_spectators.TryGetValue(target, out HashSet<IPlayer>? watchers))
             {
