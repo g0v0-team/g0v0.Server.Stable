@@ -360,13 +360,16 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
         }
     }
 
-    internal void BroadcastLobby(IPacket packet)
+    internal void BroadcastLobby(IPacket packet, IReadOnlySet<IPlayer>? alreadyNotified = null)
     {
         foreach (IPlayer player in _lobby.Keys)
         {
             if (player is { IsOnline: true, IsRestricted: false })
             {
-                player.Enqueue(packet);
+                if (alreadyNotified?.Contains(player) != true)
+                {
+                    player.Enqueue(packet);
+                }
             }
             else
             {

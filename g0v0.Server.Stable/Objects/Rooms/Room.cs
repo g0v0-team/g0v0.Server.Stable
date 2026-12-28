@@ -724,7 +724,7 @@ public sealed partial class Room : IRoom, IDisposable
 
         if (lobby && ReferenceEquals(_manager.GetRoom(MatchId), this))
         {
-            _manager.BroadcastLobby(publicState);
+            _manager.BroadcastLobby(publicState, _observers);
         }
     }
 
@@ -735,10 +735,15 @@ public sealed partial class Room : IRoom, IDisposable
             slot.Player!.Enqueue(packet);
         }
 
+        // S46 enters the playing client. Tournament managers follow the public S26 snapshot.
+        if (packet is PacketMatchStart)
+        {
+            return;
+        }
+
         foreach (IPlayer observer in _observers)
         {
-            // Observers do not receive the password-bearing start payload.
-            observer.Enqueue(packet is PacketMatchStart ? new PacketMatchStart { Match = GetMatch() } : packet);
+            observer.Enqueue(packet);
         }
     }
 
