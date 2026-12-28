@@ -25,7 +25,7 @@ namespace g0v0.Server.Stable.Objects.Rooms;
 /// </summary>
 public sealed partial class Room : IRoom, IDisposable
 {
-    internal const LegacyMods SpeedMods = LegacyMods.DoubleTime | LegacyMods.Nightcore | LegacyMods.HalfTime;
+    private const LegacyMods HostControlledMods = LegacyMods.DoubleTime | LegacyMods.Nightcore | LegacyMods.HalfTime | LegacyMods.Random;
     private readonly IServiceScopeFactory _scopes;
     private readonly IChatServer _chat;
     private readonly RulesetManager _rulesets;
@@ -179,7 +179,7 @@ public sealed partial class Room : IRoom, IDisposable
         next.Mods = _match.Mods;
         if (next.FreeMods != _match.FreeMods)
         {
-            next.Mods = next.FreeMods ? _match.Mods & SpeedMods : (_match.Mods & SpeedMods) | FindSlot(player)!.Mods;
+            next.Mods = next.FreeMods ? _match.Mods & HostControlledMods : (_match.Mods & HostControlledMods) | FindSlot(player)!.Mods;
         }
 
         if (!await ResolveBeatmapAsync(next, _scopes).ConfigureAwait(false))
@@ -207,7 +207,7 @@ public sealed partial class Room : IRoom, IDisposable
         {
             if (next.FreeMods != _match.FreeMods)
             {
-                slot.Mods = next.FreeMods ? _match.Mods & ~SpeedMods : LegacyMods.None;
+                slot.Mods = next.FreeMods ? _match.Mods & ~HostControlledMods : LegacyMods.None;
             }
 
             if (next.TeamType != _match.TeamType)
@@ -254,7 +254,7 @@ public sealed partial class Room : IRoom, IDisposable
         Match next = CopySettings(_match);
         if (!_match.FreeMods || IsHost(player))
         {
-            next.Mods = _match.FreeMods ? mods & SpeedMods : mods;
+            next.Mods = _match.FreeMods ? mods & HostControlledMods : mods;
         }
 
         if (next.Mods != _match.Mods)
@@ -265,7 +265,7 @@ public sealed partial class Room : IRoom, IDisposable
 
         if (_match.FreeMods)
         {
-            slot.Mods = mods & ~SpeedMods;
+            slot.Mods = mods & ~HostControlledMods;
             if (slot.Status == SlotStatus.Ready)
             {
                 slot.Status = SlotStatus.NotReady;
@@ -570,8 +570,8 @@ public sealed partial class Room : IRoom, IDisposable
             Host = player;
             if (_match.FreeMods)
             {
-                slot.Mods = _match.Mods & ~SpeedMods;
-                _match.Mods &= SpeedMods;
+                slot.Mods = _match.Mods & ~HostControlledMods;
+                _match.Mods &= HostControlledMods;
             }
         }
 
@@ -793,7 +793,7 @@ public sealed partial class Room : IRoom, IDisposable
     private MultiplayerPlaylistItem CreatePlaylistItem(Match settings, int ownerId)
     {
         Ruleset ruleset = _rulesets.GetRuleset(settings.Mode);
-        LegacyMods required = settings.FreeMods ? settings.Mods & SpeedMods : settings.Mods;
+        LegacyMods required = settings.FreeMods ? settings.Mods & HostControlledMods : settings.Mods;
         if (settings.WinCondition == MatchWinCondition.ScoreV2)
         {
             required |= LegacyMods.ScoreV2;
@@ -806,7 +806,7 @@ public sealed partial class Room : IRoom, IDisposable
         }
 
         List<APIMod> allowed = settings.FreeMods
-            ? Enum.GetValues<LegacyMods>().Where(mod => mod != LegacyMods.None && (mod & SpeedMods) == LegacyMods.None)
+            ? Enum.GetValues<LegacyMods>().Where(mod => mod != LegacyMods.None && (mod & HostControlledMods) == LegacyMods.None)
                 .SelectMany(mod => ruleset.ConvertFromLegacyMods(mod)).Select(mod => new APIMod(mod))
                 .Where(mod => requiredMods.TrueForAll(requiredMod => !string.Equals(mod.Acronym, requiredMod.Acronym, StringComparison.Ordinal)))
                 .DistinctBy(mod => mod.Acronym).ToList()

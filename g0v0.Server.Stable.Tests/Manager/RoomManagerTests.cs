@@ -291,6 +291,32 @@ public partial class RoomManagerTests
     }
 
     [Test]
+    public async Task FreeModRandomIsHostControlledAndSurvivesModeToggles()
+    {
+        (Player host, Player guest, IRoom room) = await PairAsync();
+        Match settings = Settings();
+        settings.Mode = 3;
+        settings.FreeMods = true;
+        await SendAsync(host, new PacketMatchChangeSettings { Match = settings });
+        await SendAsync(guest, new PacketMatchChangeMods { Mods = LegacyMods.Random | LegacyMods.Hidden });
+        Assert.That(room.GetMatch().Mods, Is.EqualTo(LegacyMods.None));
+        Assert.That(room.Slots[1].Mods, Is.EqualTo(LegacyMods.Hidden));
+        await SendAsync(host, new PacketMatchChangeMods { Mods = LegacyMods.Random | LegacyMods.DoubleTime | LegacyMods.Hidden });
+        Assert.That(room.GetMatch().Mods, Is.EqualTo(LegacyMods.Random | LegacyMods.DoubleTime));
+        Assert.That(room.Slots[0].Mods, Is.EqualTo(LegacyMods.Hidden));
+        Assert.That(room.CurrentItem!.RequiredMods.Select(mod => mod.Acronym), Does.Contain("RD"));
+        Assert.That(room.CurrentItem.AllowedMods.Select(mod => mod.Acronym), Does.Not.Contain("RD"));
+        settings.FreeMods = false;
+        await SendAsync(host, new PacketMatchChangeSettings { Match = settings });
+        Assert.That(room.GetMatch().Mods, Is.EqualTo(LegacyMods.Random | LegacyMods.DoubleTime | LegacyMods.Hidden));
+        settings.FreeMods = true;
+        await SendAsync(host, new PacketMatchChangeSettings { Match = settings });
+        await SendAsync(guest, new PacketMatchChangeMods { Mods = LegacyMods.None });
+        Assert.That(room.GetMatch().Mods, Is.EqualTo(LegacyMods.Random | LegacyMods.DoubleTime));
+        Assert.That(room.GetMatch().SlotMods!.All(mods => !mods.HasFlag(LegacyMods.Random)), Is.True);
+    }
+
+    [Test]
     public async Task FreeModsKeepSpeedUnderHostControlAndRestoreHostModsWhenDisabled()
     {
         (Player host, Player guest, IRoom room) = await PairAsync();
