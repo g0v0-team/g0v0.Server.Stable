@@ -383,6 +383,78 @@ public partial class RoomManagerTests
     }
 
     [Test]
+    public async Task TimerAnnouncesEachMinuteAndFinalMilestoneOnce()
+    {
+        (Player host, Player guest, IRoom room) = await PairAsync();
+        RoomCountdownService countdowns = _services.GetRequiredService<RoomCountdownService>();
+        ClearQueues();
+        Assert.That(await CommandAsync(host, room, "timer", "150"), Is.EqualTo("Countdown ends in 2 minutes and 30 seconds"));
+        for (int tick = 0; tick < 150 * 4; tick++)
+        {
+            _clock.UtcNow = _clock.UtcNow.AddMilliseconds(250);
+            await countdowns.SweepAsync();
+        }
+
+        string[] expected =
+        [
+            "Countdown ends in 2 minutes",
+            "Countdown ends in 1 minute",
+            "Countdown ends in 30 seconds",
+            "Countdown ends in 10 seconds",
+            "Countdown ends in 5 seconds",
+            "Countdown ends in 4 seconds",
+            "Countdown ends in 3 seconds",
+            "Countdown ends in 2 seconds",
+            "Countdown ends in 1 second",
+            "Countdown finished",
+        ];
+        Assert.That(Packets(guest).OfType<ServerPackets.PacketSendMessage>().Select(packet => packet.Message.Text), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task DelayedStartAnnouncesGoodLuckAtTwoSecondsAndStartsAtExpiry()
+    {
+        (Player host, Player guest, IRoom room) = await PairAsync();
+        await SendAsync(guest, new PacketMatchReady());
+        RoomCountdownService countdowns = _services.GetRequiredService<RoomCountdownService>();
+        ClearQueues();
+        Assert.That(await CommandAsync(host, room, "start", "5"), Is.EqualTo("Match starts in 5 seconds"));
+        string?[] expected = [null, "Match starts in 4 seconds", "Match starts in 3 seconds", "Good luck, have fun!", null, "The match has started!"];
+        for (int elapsed = 0; elapsed <= 5; elapsed++)
+        {
+            await countdowns.SweepAsync();
+            await countdowns.SweepAsync();
+            Assert.That(Packets(guest).OfType<ServerPackets.PacketSendMessage>().SingleOrDefault()?.Message.Text, Is.EqualTo(expected[elapsed]));
+            Assert.That(room.InProgress, Is.EqualTo(elapsed == 5));
+            _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+        }
+    }
+
+    [Test]
+    public async Task TimerSkipsStaleAnnouncementsAfterWaitingForTheRoomLock()
+    {
+        (Player host, Player guest, IRoom room) = await PairAsync();
+        RoomCountdownService countdowns = _services.GetRequiredService<RoomCountdownService>();
+        await CommandAsync(host, room, "timer", "10");
+        ClearQueues();
+        _clock.UtcNow = _clock.UtcNow.AddSeconds(5);
+        Task pending;
+        await room.RoomLock.WaitAsync();
+        try
+        {
+            pending = countdowns.SweepAsync();
+            _clock.UtcNow = _clock.UtcNow.AddSeconds(3);
+        }
+        finally
+        {
+            room.RoomLock.Release();
+        }
+
+        await pending;
+        Assert.That(Packets(guest).OfType<ServerPackets.PacketSendMessage>().Single().Message.Text, Is.EqualTo("Countdown ends in 2 seconds"));
+    }
+
+    [Test]
     public async Task ReminderReplacementAndCancellationAreIsolatedToTheirRoom()
     {
         Player firstHost = Player(1);
@@ -396,8 +468,8 @@ public partial class RoomManagerTests
         _clock.UtcNow = _clock.UtcNow.AddSeconds(2);
         RoomCountdownService countdowns = _services.GetRequiredService<RoomCountdownService>();
         await countdowns.SweepAsync();
-        Assert.That(Packets(firstHost).OfType<ServerPackets.PacketSendMessage>(), Is.Empty);
-        Assert.That(Packets(secondHost).OfType<ServerPackets.PacketSendMessage>().Single().Message.Text, Is.EqualTo("Countdown finished."));
+        Assert.That(Packets(firstHost).OfType<ServerPackets.PacketSendMessage>().Single().Message.Text, Is.EqualTo("Countdown ends in 3 seconds"));
+        Assert.That(Packets(secondHost).OfType<ServerPackets.PacketSendMessage>().Single().Message.Text, Is.EqualTo("Countdown finished"));
         await CommandAsync(firstHost, first, "aborttimer");
         _clock.UtcNow = _clock.UtcNow.AddSeconds(5);
         await countdowns.SweepAsync();

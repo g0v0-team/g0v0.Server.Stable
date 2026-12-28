@@ -101,8 +101,7 @@ public sealed partial class Room
                     return "Usage: !mp timer [seconds] (1-3600).";
                 }
 
-                countdowns.Schedule(this, seconds, startMatch: false);
-                return FormattableString.Invariant($"Countdown ends in {seconds} second(s).");
+                return countdowns.Schedule(this, seconds, startMatch: false);
             case "aborttimer":
                 countdowns.Cancel(this);
                 return "All timers aborted.";
@@ -870,8 +869,7 @@ public sealed partial class Room
         countdowns.Cancel(this);
         if (seconds > 0)
         {
-            countdowns.Schedule(this, seconds, startMatch: true);
-            return FormattableString.Invariant($"Match starts in {seconds} second(s).");
+            return countdowns.Schedule(this, seconds, startMatch: true);
         }
 
         await StartAsync(Host).ConfigureAwait(false);
