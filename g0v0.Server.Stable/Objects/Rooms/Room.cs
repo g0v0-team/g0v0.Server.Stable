@@ -9,6 +9,7 @@ using g0v0.Server.Stable.Objects.Chats;
 using g0v0.Server.Stable.Objects.Players;
 using g0v0.Server.Stable.Packets;
 using g0v0.Server.Stable.Packets.Server;
+using g0v0.Server.Stable.Services;
 using osu.Game.Beatmaps.Legacy;
 using osu.Game.Online.API;
 using osu.Game.Online.Multiplayer;
@@ -547,9 +548,11 @@ public sealed partial class Room : IRoom, IDisposable
 
     internal async Task<bool> JoinAsync(IPlayer player, string password, bool creating = false)
     {
-        if (IsDisposed || _bannedUsers.Contains(player.Id) || (!creating && _joinsLocked) || player.IsRestricted || player.IsTourneyClient || !player.IsOnline
+        DateTimeOffset? deadline = _manager.GetDeadline(this);
+        if (IsDisposed || deadline <= _manager.UtcNow || _bannedUsers.Contains(player.Id)
+            || player.IsRestricted || player.IsTourneyClient || !player.IsOnline
             || _slots.Any(slot => slot.Player?.Id == player.Id)
-            || (!creating && !MatchesPassword(password)))
+            || (!creating && (_joinsLocked || !MatchesPassword(password))))
         {
             return false;
         }
@@ -562,14 +565,38 @@ public sealed partial class Room : IRoom, IDisposable
 
         using IServiceScope scope = _scopes.CreateScope();
         IRoomRepository repository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
-        await repository.AddUserToRoom(RoomId, player.Id).ConfigureAwait(false);
+
+        // The shared repository rejects joins whenever EndsAt is set, even for future dates.
+        if (deadline.HasValue)
+        {
+            await repository.SetRoomEndDate(RoomId, endDate: null).ConfigureAwait(false);
+        }
+
         try
         {
-            await _chat.JoinMultiplayerChannelAsync(player, Channel).ConfigureAwait(false);
+            await repository.AddUserToRoom(RoomId, player.Id).ConfigureAwait(false);
+            try
+            {
+                await _chat.JoinMultiplayerChannelAsync(player, Channel).ConfigureAwait(false);
+                if (deadline.HasValue)
+                {
+                    await repository.UpdateRoomHost(RoomId, player.Id).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                await _chat.LeaveMultiplayerChannelAsync(player, Channel).ConfigureAwait(false);
+                await repository.RemoveUserFromRoom(RoomId, player.Id).ConfigureAwait(false);
+                throw;
+            }
         }
         catch
         {
-            await repository.RemoveUserFromRoom(RoomId, player.Id).ConfigureAwait(false);
+            if (deadline.HasValue)
+            {
+                await repository.SetRoomEndDate(RoomId, deadline).ConfigureAwait(false);
+            }
+
             throw;
         }
 
@@ -585,10 +612,10 @@ public sealed partial class Room : IRoom, IDisposable
                 _match.Mods &= HostControlledMods;
             }
         }
-
-        if (!creating && Host is null && (_hostUserId is null || _hostUserId == player.Id))
+        else if (deadline.HasValue)
         {
-            await SetHostAsync(player).ConfigureAwait(false);
+            _manager.CancelRetention(this);
+            AssignHost(player);
         }
 
         player.Enqueue(new PacketMatchJoinSuccess { Match = GetMatch(includePassword: true) });
@@ -617,30 +644,20 @@ public sealed partial class Room : IRoom, IDisposable
         _manager.ForgetPlayer(player, this);
         if (!_slots.Any(other => other.Player != null))
         {
-            if (TournamentMode && !_closing)
+            scope.ServiceProvider.GetRequiredService<RoomCountdownService>().Cancel(this);
+            Host = null;
+            _match.InProgress = false;
+            if (!_closing && _manager.TryRetain(this, out DateTimeOffset deadline))
             {
-                Host = null;
                 _hostUserId = CreatorId;
-                _match.InProgress = false;
                 await repository.UpdateRoomHost(RoomId, CreatorId).ConfigureAwait(false);
                 await repository.UpdateRoomStatus(RoomId, MultiplayerRoomState.Open).ConfigureAwait(false);
+                await repository.SetRoomEndDate(RoomId, deadline).ConfigureAwait(false);
                 BroadcastState();
                 return;
             }
 
-            await repository.UpdateRoomStatus(RoomId, MultiplayerRoomState.Open).ConfigureAwait(false);
-            await repository.UpdateRoomHost(RoomId, hostUserId: null).ConfigureAwait(false);
-            await repository.SetRoomEndDate(RoomId, DateTimeOffset.UtcNow).ConfigureAwait(false);
-            Host = null;
-            _match.InProgress = false;
-            IsDisposed = true;
-            foreach (IPlayer observer in _observers.ToArray())
-            {
-                await ObserveAsync(observer, join: false).ConfigureAwait(false);
-                observer.Enqueue(new PacketDisposeMatch { Id = MatchId });
-            }
-
-            _manager.RemoveRoom(this);
+            await DisbandAsync().ConfigureAwait(false);
             return;
         }
 
@@ -651,6 +668,24 @@ public sealed partial class Room : IRoom, IDisposable
 
         await CheckBarriersAsync().ConfigureAwait(false);
         BroadcastState();
+    }
+
+    internal async Task DisbandAsync()
+    {
+        using IServiceScope scope = _scopes.CreateScope();
+        IRoomRepository repository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
+        await repository.UpdateRoomStatus(RoomId, MultiplayerRoomState.Closed).ConfigureAwait(false);
+        await repository.UpdateRoomHost(RoomId, hostUserId: null).ConfigureAwait(false);
+        await repository.SetRoomEndDate(RoomId, _manager.UtcNow).ConfigureAwait(false);
+        HashSet<IPlayer> observers = new(_observers, ReferenceEqualityComparer.Instance);
+        foreach (IPlayer observer in observers)
+        {
+            await ObserveAsync(observer, join: false).ConfigureAwait(false);
+            observer.Enqueue(new PacketDisposeMatch { Id = MatchId });
+        }
+
+        IsDisposed = true;
+        _manager.RemoveRoom(this, observers);
     }
 
     internal async Task ObserveAsync(IPlayer player, bool join)
@@ -714,6 +749,11 @@ public sealed partial class Room : IRoom, IDisposable
     {
         using IServiceScope scope = _scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IRoomRepository>().UpdateRoomHost(RoomId, player.Id).ConfigureAwait(false);
+        AssignHost(player);
+    }
+
+    private void AssignHost(IPlayer player)
+    {
         Host = player;
         _hostUserId = player.Id;
         player.Enqueue(new PacketMatchTransferHost());

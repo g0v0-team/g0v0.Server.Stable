@@ -40,6 +40,7 @@ public partial class RoomManagerTests
     private ChatServer _chat = null!;
     private PacketFacade _facade = null!;
     private ManualTimeProvider _clock = null!;
+    private StableConfig _config = null!;
     private long _nextRoomId;
     private long _nextItemId;
 
@@ -47,6 +48,7 @@ public partial class RoomManagerTests
     public void SetUp()
     {
         _clock = new ManualTimeProvider();
+        _config = new StableConfig();
         _storedItems.Clear();
         _participants.Clear();
         _nextRoomId = 100000;
@@ -86,7 +88,7 @@ public partial class RoomManagerTests
         _players = new PlayerManager();
         _chat = new ChatServer(NullLogger<ChatServer>.Instance, scopes, _players);
         RulesetManager rulesets = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
-        _rooms = new RoomManager(NullLogger<RoomManager>.Instance, scopes, _players, _chat, rulesets);
+        _rooms = new RoomManager(NullLogger<RoomManager>.Instance, scopes, _players, _chat, rulesets, _clock, _config);
         _facade = new PacketFacade { PlayerManager = _players, RoomManager = _rooms, ChatServer = _chat, RulesetManager = rulesets, ScopeFactory = scopes };
     }
 

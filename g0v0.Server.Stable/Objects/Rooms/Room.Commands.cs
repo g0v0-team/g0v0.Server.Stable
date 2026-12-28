@@ -889,20 +889,7 @@ public sealed partial class Room
 
         if (!IsDisposed)
         {
-            using IServiceScope scope = _scopes.CreateScope();
-            IRoomRepository repository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
-            await repository.UpdateRoomHost(RoomId, hostUserId: null).ConfigureAwait(false);
-            await repository.SetRoomEndDate(RoomId, DateTimeOffset.UtcNow).ConfigureAwait(false);
-            foreach (IPlayer observer in _observers.ToArray())
-            {
-                await ObserveAsync(observer, join: false).ConfigureAwait(false);
-                observer.Enqueue(new PacketDisposeMatch { Id = MatchId });
-            }
-
-            Host = null;
-            _match.InProgress = false;
-            IsDisposed = true;
-            _manager.RemoveRoom(this);
+            await DisbandAsync().ConfigureAwait(false);
         }
     }
 }

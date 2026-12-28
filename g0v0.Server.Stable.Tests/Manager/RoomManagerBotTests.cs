@@ -245,6 +245,91 @@ public partial class RoomManagerTests
     }
 
     [Test]
+    public async Task EmptyTournamentRoomExpiresEvenWithAnObserverAndRejectsLateJoins()
+    {
+        Player host = Player(1);
+        Player observer = Player(2, tournament: true);
+        IRoom room = await CreateTournamentAsync(host);
+        await SendAsync(observer, new PacketJoinLobby());
+        await SendAsync(observer, new PacketTournamentJoinMatchChannel { MatchId = room.MatchId });
+        await _rooms.LeaveRoomAsync(host);
+        DateTimeOffset deadline = _clock.UtcNow.AddMinutes(30);
+        _repository.Verify(repository => repository.SetRoomEndDate(room.RoomId, deadline), Times.Once);
+        RoomCountdownService countdowns = _services.GetRequiredService<RoomCountdownService>();
+        _clock.UtcNow = deadline.AddSeconds(-1);
+        await countdowns.SweepAsync();
+        Assert.That(_rooms.GetRoom(room.MatchId), Is.SameAs(room));
+        Assert.That(room.Host, Is.Null);
+        _clock.UtcNow = deadline;
+        await _rooms.JoinRoomAsync(host, room.MatchId, string.Empty);
+        Assert.That(_rooms.GetPlayerRoom(host), Is.Null);
+        await countdowns.SweepAsync();
+        Assert.That(_rooms.GetRoom(room.MatchId), Is.Null);
+        Assert.That(room.Channel.Contains(observer), Is.False);
+        Assert.That(Packets(observer).OfType<ServerPackets.PacketDisposeMatch>().Single().Id, Is.EqualTo(room.MatchId));
+        Assert.That(room.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public async Task RejoiningBeforeExpiryClearsTheEndDateAndTheNextDepartureGetsANewDeadline()
+    {
+        Player host = Player(1);
+        Player guest = Player(2);
+        IRoom room = await CreateTournamentAsync(host);
+        await CommandAsync(host, room, "password", "secret");
+        await _rooms.LeaveRoomAsync(host);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(29);
+        await _rooms.JoinRoomAsync(guest, room.MatchId, "wrong");
+        _repository.Verify(repository => repository.SetRoomEndDate(room.RoomId, null), Times.Never);
+        bool cleared = false;
+        _repository.Setup(repository => repository.SetRoomEndDate(room.RoomId, null)).Callback(() => cleared = true);
+        _repository.Setup(repository => repository.AddUserToRoom(room.RoomId, guest.Id))
+            .Returns(() => cleared ? Task.CompletedTask : Task.FromException(new InvalidOperationException("Room has ended.")));
+        await _rooms.JoinRoomAsync(guest, room.MatchId, "secret");
+        Assert.That(room.Host, Is.SameAs(guest));
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(2);
+        RoomCountdownService countdowns = _services.GetRequiredService<RoomCountdownService>();
+        await countdowns.SweepAsync();
+        Assert.That(_rooms.GetRoom(room.MatchId), Is.SameAs(room));
+        await _rooms.LeaveRoomAsync(guest);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(30);
+        _repository.Verify(repository => repository.SetRoomEndDate(room.RoomId, _clock.UtcNow), Times.Once);
+        await countdowns.SweepAsync();
+        Assert.That(room.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public async Task RetentionSettingIsReadOnLastDepartureAndZeroClosesImmediately()
+    {
+        Player host = Player(1);
+        IRoom room = await CreateTournamentAsync(host);
+        _config.TournamentRoomRetentionPeriod = TimeSpan.FromMinutes(5);
+        await _rooms.LeaveRoomAsync(host);
+        _repository.Verify(repository => repository.SetRoomEndDate(room.RoomId, _clock.UtcNow.AddMinutes(5)), Times.Once);
+        await _rooms.JoinRoomAsync(host, room.MatchId, string.Empty);
+        _config.TournamentRoomRetentionPeriod = TimeSpan.Zero;
+        await _rooms.LeaveRoomAsync(host);
+        Assert.That(room.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public async Task FailedRejoinRestoresTheOriginalDeadline()
+    {
+        Player host = Player(1);
+        IRoom room = await CreateTournamentAsync(host);
+        await _rooms.LeaveRoomAsync(host);
+        DateTimeOffset deadline = _clock.UtcNow.AddMinutes(30);
+        _clock.UtcNow = deadline.AddMinutes(-1);
+        _repository.Setup(repository => repository.AddUserToRoom(room.RoomId, host.Id)).ThrowsAsync(new InvalidOperationException("Transient"));
+        await _rooms.JoinRoomAsync(host, room.MatchId, string.Empty);
+        Assert.That(_rooms.GetPlayerRoom(host), Is.Null);
+        _repository.Verify(repository => repository.SetRoomEndDate(room.RoomId, deadline), Times.Exactly(2));
+        _clock.UtcNow = deadline;
+        await _services.GetRequiredService<RoomCountdownService>().SweepAsync();
+        Assert.That(room.IsDisposed, Is.True);
+    }
+
+    [Test]
     public async Task TournamentCreationRetainsEmptyRoomsAndEnforcesThePerCreatorLimit()
     {
         Player host = Player(1);

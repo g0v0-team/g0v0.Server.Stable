@@ -109,6 +109,11 @@ public interface IRoomManager
     /// <returns>A task representing completion of the operation.</returns>
     Task InviteAsync(IPlayer player, int userId);
 
+    /// <summary>Closes empty tournament rooms whose retention period has elapsed.</summary>
+    /// <param name="cancellationToken">The shutdown token.</param>
+    /// <returns>A task representing completion of the sweep.</returns>
+    Task ExpireTournamentRoomsAsync(CancellationToken cancellationToken);
+
     /// <summary>Creates a room for !mp make, enabling tournament mode for matching titles.</summary>
     /// <param name="player">The creating session.</param>
     /// <param name="name">The room title.</param>

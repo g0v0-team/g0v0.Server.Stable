@@ -21,6 +21,10 @@ public sealed class StableConfig
     [Reloadable]
     public int MaxActiveTournamentRooms { get; set; } = 4;
 
+    /// <summary>Gets or sets how long an empty tournament room stays available for rejoining.</summary>
+    [Reloadable]
+    public TimeSpan TournamentRoomRetentionPeriod { get; set; } = TimeSpan.FromMinutes(30);
+
     /// <summary>Gets or sets the Sentry error-monitoring settings.</summary>
     public SentryOptions Sentry { get; set; } = new();
 }

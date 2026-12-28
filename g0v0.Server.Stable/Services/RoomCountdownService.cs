@@ -49,6 +49,7 @@ public sealed class RoomCountdownService(
     /// <returns>A task representing the sweep.</returns>
     public async Task SweepAsync(CancellationToken cancellationToken = default)
     {
+        await rooms.ExpireTournamentRoomsAsync(cancellationToken).ConfigureAwait(false);
         KeyValuePair<(IRoom Room, bool Start), DateTimeOffset>[] snapshot;
         lock (_lock)
         {

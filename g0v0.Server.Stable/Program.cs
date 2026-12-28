@@ -55,6 +55,7 @@ public static class Program
         builder.Services.AddSingleton(configs);
 
         StableConfig stable = configs.TryGet<StableConfig>() ?? new StableConfig();
+        builder.Services.AddSingleton(stable);
         if (stable.Sentry.Enabled)
         {
             builder.WebHost.UseSentry(options =>

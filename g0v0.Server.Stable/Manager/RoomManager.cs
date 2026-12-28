@@ -28,6 +28,9 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
     private readonly IPlayerManager _players;
     private readonly IChatServer _chat;
     private readonly RulesetManager _rulesets;
+    private readonly TimeProvider _clock;
+    private readonly StableConfig _config;
+    private readonly ConcurrentDictionary<StableRoom, DateTimeOffset> _retainedRooms = new();
     private readonly SemaphoreSlim _membershipLock = new(1, 1);
     private readonly ConcurrentDictionary<int, StableRoom> _rooms = new();
     private readonly ConcurrentDictionary<IPlayer, StableRoom> _members = new(ReferenceEqualityComparer.Instance);
@@ -42,20 +45,28 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
     /// <param name="players">The session registry.</param>
     /// <param name="chat">The room channel transport.</param>
     /// <param name="rulesets">Resolves legacy mods for playlist storage.</param>
+    /// <param name="clock">The clock used for room retention.</param>
+    /// <param name="config">The reloadable room limit and retention settings.</param>
     public RoomManager(
         ILogger<RoomManager> logger,
         IServiceScopeFactory scopes,
         IPlayerManager players,
         IChatServer chat,
-        RulesetManager rulesets)
+        RulesetManager rulesets,
+        TimeProvider clock,
+        StableConfig config)
     {
         _logger = logger;
         _scopes = scopes;
         _players = players;
         _chat = chat;
         _rulesets = rulesets;
+        _clock = clock;
+        _config = config;
         _players.PlayerRemoved += OnPlayerRemoved;
     }
+
+    internal DateTimeOffset UtcNow => _clock.GetUtcNow();
 
     /// <inheritdoc/>
     public IRoom? GetRoom(int matchId) => _rooms.GetValueOrDefault(matchId);
@@ -333,6 +344,44 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
         });
     }
 
+    /// <inheritdoc/>
+    public async Task ExpireTournamentRoomsAsync(CancellationToken cancellationToken)
+    {
+        foreach ((StableRoom room, DateTimeOffset deadline) in _retainedRooms)
+        {
+            if (deadline > UtcNow)
+            {
+                continue;
+            }
+
+            await _membershipLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await room.RoomLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    // The room may have been rejoined or its protocol ID reused since the scan.
+                    if (ReferenceEquals(GetRoom(room.MatchId), room) && IsExpired(room) && room.Host is null)
+                    {
+                        await room.DisbandAsync().ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    room.RoomLock.Release();
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogWarning(exception, "Could not expire Stable tournament room {RoomId}.", room.RoomId);
+            }
+            finally
+            {
+                _membershipLock.Release();
+            }
+        }
+    }
+
     /// <summary>
     /// Releases manager resources after request processing has stopped.
     /// </summary>
@@ -352,12 +401,15 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
 
     internal void ForgetObserver(IPlayer player, StableRoom room) => _observers.TryRemove(new KeyValuePair<IPlayer, StableRoom>(player, room));
 
-    internal void RemoveRoom(StableRoom room)
+    internal void RemoveRoom(StableRoom room, IReadOnlySet<IPlayer>? observers = null)
     {
-        if (_rooms.TryRemove(new KeyValuePair<int, StableRoom>(room.MatchId, room)))
+        if (!_rooms.TryRemove(new KeyValuePair<int, StableRoom>(room.MatchId, room)))
         {
-            BroadcastLobby(new PacketDisposeMatch { Id = room.MatchId });
+            return;
         }
+
+        CancelRetention(room);
+        BroadcastLobby(new PacketDisposeMatch { Id = room.MatchId }, observers);
     }
 
     internal void BroadcastLobby(IPacket packet, IReadOnlySet<IPlayer>? alreadyNotified = null)
@@ -378,6 +430,26 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
         }
     }
 
+    internal bool TryRetain(StableRoom room, out DateTimeOffset deadline)
+    {
+        TimeSpan period = _config.TournamentRoomRetentionPeriod;
+        if (!room.TournamentMode || period <= TimeSpan.Zero)
+        {
+            deadline = default;
+            return false;
+        }
+
+        deadline = UtcNow + period;
+        _retainedRooms[room] = deadline;
+        return true;
+    }
+
+    internal void CancelRetention(StableRoom room) => _retainedRooms.TryRemove(room, out _);
+
+    internal DateTimeOffset? GetDeadline(StableRoom room) => _retainedRooms.TryGetValue(room, out DateTimeOffset deadline) ? deadline : null;
+
+    internal bool IsExpired(StableRoom room) => GetDeadline(room) <= UtcNow;
+
     private static bool CanObserve(IPlayer player) => player is { IsOnline: true, IsRestricted: false, IsTourneyClient: true } && player.Privileges.HasFlag(ClientPrivileges.Supporter);
 
     private async Task<IRoom?> CreateRoomCoreAsync(IPlayer host, Match settings, bool tournamentMode)
@@ -385,10 +457,8 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
         await _membershipLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            using IServiceScope configurationScope = _scopes.CreateScope();
-            StableConfig config = configurationScope.ServiceProvider.GetService<g0v0.Server.Common.Configuration.ConfigManager>()?.TryGet<StableConfig>() ?? new StableConfig();
             if (!CanJoin(host) || !StableRoom.ValidSettings(settings)
-                || (tournamentMode && _rooms.Values.Count(room => room.TournamentMode && room.CreatorId == host.Id) >= config.MaxActiveTournamentRooms))
+                || (tournamentMode && _rooms.Values.Count(room => room.TournamentMode && room.CreatorId == host.Id) >= _config.MaxActiveTournamentRooms))
             {
                 host.Enqueue(new PacketMatchJoinFail());
                 return null;
