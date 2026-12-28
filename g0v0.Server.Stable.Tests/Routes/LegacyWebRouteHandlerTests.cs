@@ -21,11 +21,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using osu.Framework.Imaging;
 using osu.Game.Beatmaps;
 using osu.Game.IO.Legacy;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.PixelFormats;
 using Beatmap = g0v0.Server.Common.Database.Models.Beatmap;
 
 namespace g0v0.Server.Stable.Tests.Routes;
@@ -261,9 +259,9 @@ public partial class LegacyWebRouteHandlerTests
     [Test]
     public async Task PngUploadReturnsTheHashOfTheJpegStoredUnderTheLazerKey()
     {
-        using Image<Rgb24> image = new(2, 2);
+        using Image<Rgba32> image = new(2, 2);
         using MemoryStream png = new();
-        await image.SaveAsPngAsync(png);
+        image.SaveAsPng(png);
         byte[]? uploaded = null;
         string? key = null;
         Screenshot? record = null;
@@ -284,7 +282,7 @@ public partial class LegacyWebRouteHandlerTests
         Assert.That(context.Response.StatusCode, Is.EqualTo(200));
         Assert.That(hash, Is.EqualTo(Convert.ToHexStringLower(SHA256.HashData(uploaded!))));
         Assert.That(key, Is.EqualTo($"screenshots/1_{hash}.jpg"));
-        Assert.That(Image.DetectFormat(uploaded!), Is.TypeOf<JpegFormat>());
+        Assert.That(uploaded![..3], Is.EqualTo(new byte[] { 0xFF, 0xD8, 0xFF }));
         Assert.That(record!.Sha256Hash, Is.EqualTo(hash));
         Assert.That(record.UserId, Is.EqualTo(1));
     }
