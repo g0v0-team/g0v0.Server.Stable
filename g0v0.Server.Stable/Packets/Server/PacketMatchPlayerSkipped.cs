@@ -11,7 +11,7 @@ namespace g0v0.Server.Stable.Packets.Server;
 public class PacketMatchPlayerSkipped : IPacket
 {
     /// <summary>
-    /// Gets or sets UserId.
+    /// Gets or sets the zero-based scoreboard slot of the player requesting a skip.
     /// </summary>
-    public int UserId { get; set; }
+    public int SlotId { get; set; }
 }

@@ -414,7 +414,7 @@ public sealed partial class Room : IRoom, IDisposable
         if (!slot.Skipped)
         {
             slot.Skipped = true;
-            BroadcastGameplay(new PacketMatchPlayerSkipped { UserId = player.Id });
+            BroadcastGameplay(new PacketMatchPlayerSkipped { SlotId = FindSlotIndex(player) });
         }
 
         await CheckBarriersAsync().ConfigureAwait(false);

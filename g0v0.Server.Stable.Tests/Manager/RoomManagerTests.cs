@@ -431,6 +431,19 @@ public partial class RoomManagerTests
     }
 
     [Test]
+    public async Task PlayerSkippedUsesTheCurrentZeroBasedScoreboardSlot()
+    {
+        Player host = Player(12345);
+        await CreateAsync(host);
+        await SendAsync(host, new PacketMatchChangeSlot { SlotId = 7 });
+        await SendAsync(host, new PacketMatchStart());
+        await SendAsync(host, new PacketMatchLoadComplete());
+        await SendAsync(host, new PacketMatchSkipRequest());
+        await SendAsync(host, new PacketMatchSkipRequest());
+        Assert.That(Packets(host).OfType<ServerPackets.PacketMatchPlayerSkipped>().Single().SlotId, Is.EqualTo(7));
+    }
+
+    [Test]
     public async Task TournamentObserversDoNotOccupySlotsOrReceivePasswords()
     {
         Player host = Player(1);

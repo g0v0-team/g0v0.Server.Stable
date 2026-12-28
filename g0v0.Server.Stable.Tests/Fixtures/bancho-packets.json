@@ -1094,7 +1094,7 @@
       "Name": "test_write_match_player_skipped[0]",
       "Type": "PacketMatchPlayerSkipped",
       "Packet": {
-        "UserId": 0
+        "SlotId": 0
       },
       "Hex": "5100000400000000000000"
     },
@@ -1102,7 +1102,7 @@
       "Name": "test_write_match_player_skipped[1]",
       "Type": "PacketMatchPlayerSkipped",
       "Packet": {
-        "UserId": 2147483647
+        "SlotId": 2147483647
       },
       "Hex": "51000004000000ffffff7f"
     },
