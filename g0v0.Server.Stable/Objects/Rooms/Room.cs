@@ -538,7 +538,7 @@ public sealed partial class Room : IRoom, IDisposable
     {
         if (IsDisposed || _bannedUsers.Contains(player.Id) || (!creating && _joinsLocked) || player.IsRestricted || player.IsTourneyClient || !player.IsOnline
             || _slots.Any(slot => slot.Player?.Id == player.Id)
-            || (!creating && !string.Equals(_match.Password ?? string.Empty, password, StringComparison.Ordinal)))
+            || (!creating && !MatchesPassword(password)))
         {
             return false;
         }
@@ -674,6 +674,14 @@ public sealed partial class Room : IRoom, IDisposable
         ? frame.ComboPortion is null && frame.BonusPortion is null
         : frame is { ComboPortion: { } combo, BonusPortion: { } bonus }
           && double.IsFinite(combo) && double.IsFinite(bonus);
+
+    private bool MatchesPassword(string password)
+    {
+        // Stable sends the escaped osump:// path verbatim. Keep literal percent signs in typed passwords.
+        string expected = _match.Password ?? string.Empty;
+        return string.Equals(expected, password, StringComparison.Ordinal)
+            || string.Equals(Uri.EscapeDataString(expected), password, StringComparison.Ordinal);
+    }
 
     private bool IsHost(IPlayer player) => !IsDisposed && ReferenceEquals(Host, player);
 

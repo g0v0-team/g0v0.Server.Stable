@@ -595,6 +595,27 @@ public partial class RoomManagerTests
         }
     }
 
+    [TestCase("new secret")]
+    [TestCase("a%20b")]
+    [TestCase("联赛 /?#%+")]
+    public async Task InvitationPasswordWorksVerbatimAndTypedPasswordsKeepLiteralEscapes(string password)
+    {
+        Player host = Player(1);
+        Player guest = Player(2);
+        IRoom room = await CreateAsync(host, password);
+        await SendAsync(host, new PacketMatchInvite { UserId = guest.Id });
+        string invite = Packets(guest).OfType<ServerPackets.PacketMatchInvite>().Single().Message.Text;
+        string encoded = invite.Split("osump://")[1].Split(' ')[0].Split('/')[1];
+        Assert.That(encoded, Is.EqualTo(Uri.EscapeDataString(password)));
+        await SendAsync(guest, new PacketJoinMatch { MatchId = room.MatchId, Password = "a b" });
+        Assert.That(_rooms.GetPlayerRoom(guest), Is.Null);
+        await SendAsync(guest, new PacketJoinMatch { MatchId = room.MatchId, Password = encoded });
+        Assert.That(_rooms.GetPlayerRoom(guest), Is.SameAs(room));
+        await SendAsync(guest, new PacketPartMatch());
+        await SendAsync(guest, new PacketJoinMatch { MatchId = room.MatchId, Password = password });
+        Assert.That(_rooms.GetPlayerRoom(guest), Is.SameAs(room));
+    }
+
     [Test]
     public async Task PasswordTransferAndInviteFollowHostAuthority()
     {
