@@ -66,6 +66,11 @@ public interface IRoom
     /// <summary>Gets a value indicating whether the stored room is a tournament room.</summary>
     bool TournamentMode { get; }
 
+    /// <summary>Checks whether a tournament session can observe this room.</summary>
+    /// <param name="player">The observing session.</param>
+    /// <returns>Whether the session can receive tournament data.</returns>
+    bool CanObserve(IPlayer player);
+
     /// <summary>
     /// Copies the wire state, optionally revealing the password to room members.
     /// </summary>

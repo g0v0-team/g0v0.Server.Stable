@@ -103,6 +103,12 @@ public sealed partial class Room : IRoom, IDisposable
     public bool TournamentMode { get; }
 
     /// <inheritdoc/>
+    public bool CanObserve(IPlayer player) => TournamentMode && !IsDisposed && !_manager.IsExpired(this)
+        && player is { IsOnline: true, IsRestricted: false, IsTourneyClient: true }
+        && player.Privileges.HasFlag(ClientPrivileges.Supporter)
+        && !_bannedUsers.Contains(player.Id);
+
+    /// <inheritdoc/>
     public Match GetMatch(bool includePassword = false)
     {
         Match result = CopySettings(_match);
@@ -692,7 +698,7 @@ public sealed partial class Room : IRoom, IDisposable
     {
         if (join)
         {
-            if (!IsDisposed && !_bannedUsers.Contains(player.Id) && !_observers.Contains(player))
+            if (CanObserve(player) && !_observers.Contains(player))
             {
                 await _chat.JoinMultiplayerChannelAsync(player, Channel).ConfigureAwait(false);
                 _observers.Add(player);
@@ -775,7 +781,7 @@ public sealed partial class Room : IRoom, IDisposable
 
         if (lobby && ReferenceEquals(_manager.GetRoom(MatchId), this))
         {
-            _manager.BroadcastLobby(publicState, _observers);
+            _manager.BroadcastLobby(this, publicState, _observers);
         }
     }
 

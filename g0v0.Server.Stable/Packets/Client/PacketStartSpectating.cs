@@ -22,7 +22,14 @@ public class PacketStartSpectating : IClientPacket
         IPlayer? target = facade.PlayerManager.GetPlayer(TargetId);
         if (target is { IsRestricted: false } && !ReferenceEquals(target, player))
         {
-            await player.WatchPlayer(target);
+            if (player.IsTourneyClient)
+            {
+                await facade.RoomManager.ExecuteAsync(target, room => room.CanObserve(player) ? player.WatchPlayer(target) : Task.CompletedTask);
+            }
+            else
+            {
+                await player.WatchPlayer(target);
+            }
         }
 
         return [];

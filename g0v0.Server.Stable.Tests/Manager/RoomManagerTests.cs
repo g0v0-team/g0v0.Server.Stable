@@ -493,10 +493,61 @@ public partial class RoomManagerTests
     }
 
     [Test]
+    public async Task TournamentAccessFollowsStoredModeEvenWhenTitleMatches()
+    {
+        _repository.Setup(repository => repository.CreateRoom(It.IsAny<MultiplayerRoom>(), 1, ServerIdentify.Stable, G0V0RoomCategory.Realtime, true))
+            .ReturnsAsync(new DatabaseRoom { Id = 100001, Name = "Cup: (A) vs (B)", HostId = 1, TournamentMode = false });
+        Player host = Player(1);
+        Player observer = Player(2, tournament: true);
+        Player regular = Player(4);
+        await SendAsync(observer, new PacketJoinLobby());
+        IRoom room = await CreateTournamentAsync(host);
+        Assert.That(room.TournamentMode, Is.False);
+        await SendAsync(observer, new PacketTournamentMatchInfoRequest { MatchId = room.MatchId });
+        await SendAsync(observer, new PacketTournamentJoinMatchChannel { MatchId = room.MatchId });
+        await SendAsync(observer, new PacketStartSpectating { TargetId = host.Id });
+        Assert.That(_players.GetSpectatingPlayer(observer), Is.Null);
+        Assert.That(room.Channel.Contains(observer), Is.False);
+        await SendAsync(regular, new PacketStartSpectating { TargetId = host.Id });
+        Assert.That(_players.GetSpectatingPlayer(regular), Is.SameAs(host));
+        await _rooms.LeaveRoomAsync(host);
+        Assert.That(room.IsDisposed, Is.True);
+        Assert.That(Packets(observer).Where(packet => packet is ServerPackets.PacketNewMatch or ServerPackets.PacketUpdateMatch or ServerPackets.PacketDisposeMatch), Is.Empty);
+    }
+
+    [Test]
+    public async Task TournamentLobbyAndObservationIgnoreOrdinaryRoomsAndRenames()
+    {
+        Player host = Player(1);
+        Player other = Player(2);
+        Player observer = Player(4, tournament: true);
+        Match settings = Settings();
+        settings.Name = "Cup: (A) vs (B)";
+        await SendAsync(host, new PacketCreateMatch { Match = settings });
+        IRoom ordinary = _rooms.GetPlayerRoom(host)!;
+        Assert.That(ordinary.TournamentMode, Is.False);
+        IRoom tournament = await CreateTournamentAsync(other);
+        await CommandAsync(other, tournament, "name", "Final");
+        await SendAsync(observer, new PacketJoinLobby());
+        Assert.That(Packets(observer).OfType<ServerPackets.PacketNewMatch>().Single().Match.Name, Is.EqualTo("Final"));
+        await SendAsync(observer, new PacketTournamentMatchInfoRequest { MatchId = tournament.MatchId });
+        Assert.That(Packets(observer).OfType<ServerPackets.PacketUpdateMatch>().Single().Match.Id, Is.EqualTo(tournament.MatchId));
+        await SendAsync(observer, new PacketTournamentJoinMatchChannel { MatchId = tournament.MatchId });
+        await SendAsync(observer, new PacketTournamentJoinMatchChannel { MatchId = ordinary.MatchId });
+        Assert.That(tournament.Channel.Contains(observer), Is.True);
+        Assert.That(ordinary.Channel.Contains(observer), Is.False);
+        await SendAsync(observer, new PacketStartSpectating { TargetId = other.Id });
+        Assert.That(_players.GetSpectatingPlayer(observer), Is.SameAs(other));
+        await _rooms.LeaveRoomAsync(other);
+        Assert.That(_players.GetSpectatingPlayer(observer), Is.Null);
+    }
+
+    [Test]
     public async Task TournamentObserversDoNotOccupySlotsOrReceivePasswords()
     {
         Player host = Player(1);
-        IRoom room = await CreateAsync(host, password: "secret");
+        IRoom room = await CreateTournamentAsync(host);
+        await CommandAsync(host, room, "password", "secret");
         Player observer = Player(2, tournament: true);
         await SendAsync(observer, new PacketJoinLobby());
         await SendAsync(observer, new PacketTournamentJoinMatchChannel { MatchId = room.MatchId });

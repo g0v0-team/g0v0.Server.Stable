@@ -182,7 +182,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
                 await room.RoomLock.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    if (!room.IsDisposed && _lobby.ContainsKey(player))
+                    if (!room.IsDisposed && _lobby.ContainsKey(player) && (!player.IsTourneyClient || room.CanObserve(player)))
                     {
                         player.Enqueue(new PacketNewMatch { Match = room.GetMatch() });
                     }
@@ -228,7 +228,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
     /// <inheritdoc/>
     public async Task SendRoomInfoAsync(IPlayer player, int matchId)
     {
-        if (!CanObserve(player) || !_rooms.TryGetValue(matchId, out StableRoom? room))
+        if (!_rooms.TryGetValue(matchId, out StableRoom? room))
         {
             return;
         }
@@ -236,7 +236,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
         await room.RoomLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!room.IsDisposed)
+            if (room.CanObserve(player))
             {
                 player.Enqueue(new PacketUpdateMatch { Match = room.GetMatch() });
             }
@@ -250,7 +250,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
     /// <inheritdoc/>
     public async Task WatchRoomAsync(IPlayer player, int matchId, bool join)
     {
-        if (!CanObserve(player))
+        if (!player.IsTourneyClient)
         {
             return;
         }
@@ -258,17 +258,12 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
         await _membershipLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!CanObserve(player))
-            {
-                return;
-            }
-
             if (!join && (!_observers.TryGetValue(player, out StableRoom? current) || current.MatchId != matchId))
             {
                 return;
             }
 
-            if (!_rooms.TryGetValue(matchId, out StableRoom? room) || _members.ContainsKey(player))
+            if (!_rooms.TryGetValue(matchId, out StableRoom? room) || _members.ContainsKey(player) || (join && !room.TournamentMode))
             {
                 return;
             }
@@ -397,7 +392,18 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
 
     internal IPlayer? GetOnlinePlayer(int userId) => _players.GetPlayer(userId);
 
-    internal void ForgetPlayer(IPlayer player, StableRoom room) => _members.TryRemove(new KeyValuePair<IPlayer, StableRoom>(player, room));
+    internal void ForgetPlayer(IPlayer player, StableRoom room)
+    {
+        if (!_members.TryRemove(new KeyValuePair<IPlayer, StableRoom>(player, room)) || !room.TournamentMode)
+        {
+            return;
+        }
+
+        foreach (IPlayer watcher in _players.GetWatchingPlayers(player).Where(watcher => watcher.IsTourneyClient))
+        {
+            _players.UserStoppedWatchingPlayer(watcher, player);
+        }
+    }
 
     internal void ForgetObserver(IPlayer player, StableRoom room) => _observers.TryRemove(new KeyValuePair<IPlayer, StableRoom>(player, room));
 
@@ -409,16 +415,17 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
         }
 
         CancelRetention(room);
-        BroadcastLobby(new PacketDisposeMatch { Id = room.MatchId }, observers);
+        BroadcastLobby(room, new PacketDisposeMatch { Id = room.MatchId }, observers);
     }
 
-    internal void BroadcastLobby(IPacket packet, IReadOnlySet<IPlayer>? alreadyNotified = null)
+    internal void BroadcastLobby(StableRoom room, IPacket packet, IReadOnlySet<IPlayer>? alreadyNotified = null)
     {
         foreach (IPlayer player in _lobby.Keys)
         {
             if (player is { IsOnline: true, IsRestricted: false })
             {
-                if (alreadyNotified?.Contains(player) != true)
+                if (alreadyNotified?.Contains(player) != true
+                    && (!player.IsTourneyClient || (packet is PacketDisposeMatch ? room.TournamentMode : room.CanObserve(player))))
                 {
                     player.Enqueue(packet);
                 }
@@ -449,8 +456,6 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
     internal DateTimeOffset? GetDeadline(StableRoom room) => _retainedRooms.TryGetValue(room, out DateTimeOffset deadline) ? deadline : null;
 
     internal bool IsExpired(StableRoom room) => GetDeadline(room) <= UtcNow;
-
-    private static bool CanObserve(IPlayer player) => player is { IsOnline: true, IsRestricted: false, IsTourneyClient: true } && player.Privileges.HasFlag(ClientPrivileges.Supporter);
 
     private async Task<IRoom?> CreateRoomCoreAsync(IPlayer host, Match settings, bool tournamentMode)
     {
@@ -499,7 +504,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
                     LeaveLobby(host);
                     AttachLifecycle(host);
                     _rooms[id] = room;
-                    BroadcastLobby(new PacketNewMatch { Match = room.GetMatch() });
+                    BroadcastLobby(room, new PacketNewMatch { Match = room.GetMatch() });
                 }
                 finally
                 {
