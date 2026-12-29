@@ -42,13 +42,11 @@ namespace g0v0.Server.Stable.Routes;
 /// </para>
 /// </remarks>
 /// <param name="authenticator">Authenticates the <c>u</c>/<c>h</c> query parameters.</param>
-/// <param name="beatmaps">Resolves a requested beatmap by ID without leaving the database.</param>
-/// <param name="fetcher">Resolves local <c>.osu</c> filenames through the osu! API.</param>
+/// <param name="fetcher">Resolves local <c>.osu</c> filenames through the local database and the osu! API.</param>
 /// <param name="scores">Reads the player's grades per ruleset.</param>
 /// <param name="logger">The logger.</param>
 public sealed class BeatmapInfoRouteHandler(
     StableWebAuthenticator authenticator,
-    IBeatmapRepository beatmaps,
     IFetcher fetcher,
     IScoreRepository scores,
     ILogger<BeatmapInfoRouteHandler> logger) : IRouteHandler
@@ -120,28 +118,18 @@ public sealed class BeatmapInfoRouteHandler(
     }
 
     /// <summary>
-    /// Resolves one requested beatmap, preferring the ID the client already knows.
+    /// Resolves one requested beatmap by its stable filename.
     /// </summary>
     /// <param name="request">The parsed request body.</param>
     /// <param name="index">The position being resolved.</param>
     /// <returns>The stored beatmap, or <see langword="null"/> when it cannot be resolved.</returns>
     /// <remarks>
-    /// The ID lookup is a single indexed query, while the filename path costs two API calls, so the
-    /// client is always asked for its IDs first and the filename is only used as a fallback for maps
-    /// the client has but the server does not.
+    /// The client's local beatmap IDs are deliberately ignored: The
+    /// filename is the only reliable identifier the client supplies.
     /// </remarks>
     private async Task<Beatmap?> ResolveAsync(BeatmapInfoRequest request, int index)
     {
-        if (index < request.Ids.Count && request.Ids[index] > 0)
-        {
-            Beatmap? stored = await beatmaps.GetByIdAsync(request.Ids[index]).ConfigureAwait(false);
-            if (stored is not null)
-            {
-                return stored;
-            }
-        }
-
-        if (index >= request.Filenames.Count)
+        if (index >= request.Filenames.Count || string.IsNullOrWhiteSpace(request.Filenames[index]))
         {
             return null;
         }
@@ -186,6 +174,9 @@ public sealed class BeatmapInfoRouteHandler(
         /// <summary>
         /// Gets or sets the beatmap IDs the client happens to know.
         /// </summary>
+        /// <remarks>
+        /// Kept for wire compatibility only.
+        /// </remarks>
         [JsonPropertyName("Ids")]
         public IList<int> Ids { get; set; } = [];
     }
