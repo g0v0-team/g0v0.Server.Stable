@@ -119,21 +119,26 @@ public class PacketRouteHandlerTests
     [TestCase(2)]
     [TestCase(-1)]
     [TestCase(3)]
-    public async Task ReceiveUpdatesDoesNotPreventPersonalStatisticsInTheSameRequest(int filter)
+    public async Task ReceiveUpdatesDoesNotPreventOtherStatisticsInTheSameRequest(int filter)
     {
+        Player other = new(2, "other-token") { Name = "other" };
+        other.Statistics.RankedScore = 123456;
+        _players.AddPlayer(other);
+        _player.Dequeue();
+        other.Dequeue();
         _player.PresenceFilter = PresenceFilter.Friends;
-        _player.Statistics.RankedScore = 123456;
+        _player.Statistics.RankedScore = 654321;
         DefaultHttpContext context = CreateContext(PacketConvert.SerializeAll([
             new PacketReceiveUpdates { Value = (PresenceFilter)filter },
-            new PacketUserStatsRequest { UserIds = [_player.Id] }
+            new PacketUserStatsRequest { UserIds = [_player.Id, other.Id] }
         ]));
         await Execute(context);
         Assert.That(context.Response.StatusCode, Is.EqualTo(200));
         Assert.That(_player.PresenceFilter, Is.EqualTo(filter is >= 0 and <= 2 ? (PresenceFilter)filter : PresenceFilter.Friends));
         using MemoryStream stream = new(Bytes(context));
-        PacketUserStats statistics = (PacketUserStats)PacketConvert.DeserializeAll(stream, _facade).Single();
-        Assert.That(statistics.UserId, Is.EqualTo(_player.Id));
-        Assert.That(statistics.RankedScore, Is.EqualTo(123456));
+        PacketUserStats[] statistics = PacketConvert.DeserializeAll(stream, _facade).OfType<PacketUserStats>().ToArray();
+        Assert.That(statistics.Select(packet => packet.UserId), Is.EqualTo([other.Id]));
+        Assert.That(statistics[0].RankedScore, Is.EqualTo(123456));
     }
 
     [Test]

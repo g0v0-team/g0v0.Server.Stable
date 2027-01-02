@@ -303,8 +303,10 @@ public class PlayerActionsTests
         await tournament.Online();
         IPacket[] presences = await new PacketUserPresenceRequestAll().Handle(source, _facade);
         Assert.That(presences.OfType<PacketUserPresence>().Select(packet => packet.UserId), Is.EquivalentTo([1, 2]));
-        IPacket[] stats = await new PacketUserStatsRequest { UserIds = [2, 2, 3, 999] }.Handle(source, _facade);
+        IPacket[] stats = await new PacketUserStatsRequest { UserIds = [1, 2, 2, 3, 999] }.Handle(source, _facade);
         Assert.That(stats.OfType<PacketUserStats>().Select(packet => packet.UserId), Is.EqualTo([2]));
+        IPacket[] ownStats = await new PacketUserStatsRequest { UserIds = [1] }.Handle(source, _facade);
+        Assert.That(ownStats, Is.Empty);
         IPacket[] selected = await new PacketUserPresenceRequest { UserIds = [2, 3, 999] }.Handle(source, _facade);
         Assert.That(selected.OfType<PacketUserPresence>().Single().Name, Is.EqualTo(visible.Name));
     }
