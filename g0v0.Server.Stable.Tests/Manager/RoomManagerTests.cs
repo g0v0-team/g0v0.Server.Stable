@@ -169,6 +169,7 @@ public partial class RoomManagerTests
         Player host = Player(1);
         Match settings = Settings();
         settings.SlotStatuses = Enumerable.Repeat(SlotStatus.Open, 16).ToArray();
+
         for (int index = 8; index < settings.SlotStatuses.Length; index++)
         {
             settings.SlotStatuses[index] = SlotStatus.Locked;
@@ -199,6 +200,7 @@ public partial class RoomManagerTests
         Player host = Player(1);
         Match settings = Settings();
         settings.SlotStatuses = Enumerable.Repeat(SlotStatus.Open, 16).ToArray();
+
         for (int index = 8; index < settings.SlotStatuses.Length; index++)
         {
             settings.SlotStatuses[index] = SlotStatus.Locked;
@@ -218,13 +220,13 @@ public partial class RoomManagerTests
             Assert.That(Packets(host).OfType<ServerPackets.PacketUpdateMatch>().Last().Match.SlotStatuses[15], Is.EqualTo(SlotStatus.Open));
         });
         _repository.Verify(
-            repository => repository.UpdateRoomSettings(room.RoomId, It.Is<MultiplayerRoomSettings>(settings => settings.MaxParticipants == 9)),
+            repository => repository.UpdateRoomSettings(room.RoomId, It.Is<MultiplayerRoomSettings>(s => s.MaxParticipants == 9)),
             Times.Once);
 
         // Locking an empty slot removes one usable slot again.
         await SendAsync(host, new PacketMatchLock { SlotId = 2 });
         _repository.Verify(
-            repository => repository.UpdateRoomSettings(room.RoomId, It.Is<MultiplayerRoomSettings>(settings => settings.MaxParticipants == 8)),
+            repository => repository.UpdateRoomSettings(room.RoomId, It.Is<MultiplayerRoomSettings>(s => s.MaxParticipants == 8)),
             Times.Once);
 
         Player guest = Player(2);
@@ -608,6 +610,7 @@ public partial class RoomManagerTests
         await Task.WhenAll(joining, racing).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.That(_rooms.GetPlayerRoom(guest), Is.SameAs(first));
         Assert.That(second.Slots.Any(slot => ReferenceEquals(slot.Player, guest)), Is.False);
+
         for (int index = 2; index < 16; index++)
         {
             await _rooms.ExecuteAsync(secondHost, room => room.LockSlotAsync(secondHost, index));
@@ -667,6 +670,7 @@ public partial class RoomManagerTests
             Assert.That(packet.Frame.ComboPortion, Is.EqualTo(scoreV2 ? 0.5 : null));
         });
         byte[][] malformedPackets = [new byte[bytes.Length - 1], new byte[bytes.Length + 1]];
+
         foreach (byte[] malformed in malformedPackets)
         {
             bytes.AsSpan(0, Math.Min(bytes.Length, malformed.Length)).CopyTo(malformed);
@@ -691,6 +695,7 @@ public partial class RoomManagerTests
         Assert.That(Packets(host).OfType<ServerPackets.PacketMatchChangePassword>(), Is.Empty);
         await SendAsync(host, new PacketMatchChangePassword { Match = settings });
         await CommandAsync(host, room, "password");
+
         foreach (Player member in new[] { host, guest })
         {
             Assert.That(
@@ -698,9 +703,8 @@ public partial class RoomManagerTests
                 Is.EqualTo(["new password", string.Empty]));
         }
 
-        foreach (Player viewer in new[] { observer, lobby })
+        foreach (IPacket[] packets in new[] { observer, lobby }.Select(Packets))
         {
-            IPacket[] packets = Packets(viewer);
             Assert.That(packets.OfType<ServerPackets.PacketMatchChangePassword>(), Is.Empty);
             Assert.That(
                 packets.OfType<ServerPackets.PacketUpdateMatch>().Select(update => update.Match.Password),
@@ -918,6 +922,7 @@ public partial class RoomManagerTests
         Task changing = SendAsync(host, new PacketMatchChangeSettings { Match = changed });
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Task ready = SendAsync(guest, new PacketMatchReady());
+
         try
         {
             await SendAsync(otherHost, new PacketMatchReady()).WaitAsync(TimeSpan.FromSeconds(5));
@@ -1018,6 +1023,7 @@ public partial class RoomManagerTests
     {
         using MemoryStream stream = new(PacketConvert.Serialize(packet));
         IClientPacket parsed = (IClientPacket)PacketConvert.Deserialize(stream, _facade)!;
+
         foreach (IPacket response in await parsed.Handle(player, _facade))
         {
             player.Enqueue(response);

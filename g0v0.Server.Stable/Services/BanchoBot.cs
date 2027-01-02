@@ -21,18 +21,18 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
     public const int UserId = 3;
 
     private const string MultiplayerHelp = """
-        !mp make <name> | close | settings | name <name> | password [password]
-        Tournament format: !mp make Cup: (Team A) vs (Team B)
-        !mp size <2-16> | set <0|2> | lock | unlock
-        !mp host|invite|kick|ban|addref|removeref <username|#userid> | listrefs
-        !mp move <username|#userid> <slot> | team <username|#userid> <red|blue>
-        !mp map <beatmap_id> [ruleset_id] | mods [acronyms] [freemod]
-        !mp playlist add <id> <beatmap_id> [ruleset_id] [mods]
-        !mp playlist edit <id> beatmap=xxx ruleset_id=xxx mods=xxx
-        !mp playlist remove <id> | list
-        !mp start [seconds] | abort | timer [seconds] | aborttimer | link
-        Room changes require the host or a referee. Only the host can change referees.
-        """;
+                                           !mp make <name> | close | settings | name <name> | password [password]
+                                           Tournament format: !mp make Cup: (Team A) vs (Team B)
+                                           !mp size <2-16> | set <0|2> | lock | unlock
+                                           !mp host|invite|kick|ban|addref|removeref <username|#userid> | listrefs
+                                           !mp move <username|#userid> <slot> | team <username|#userid> <red|blue>
+                                           !mp map <beatmap_id> [ruleset_id] | mods [acronyms] [freemod]
+                                           !mp playlist add <id> <beatmap_id> [ruleset_id] [mods]
+                                           !mp playlist edit <id> beatmap=xxx ruleset_id=xxx mods=xxx
+                                           !mp playlist remove <id> | list
+                                           !mp start [seconds] | abort | timer [seconds] | aborttimer | link
+                                           Room changes require the host or a referee. Only the host can change referees.
+                                           """;
 
     /// <summary>Gets the configured name of the shared bot account.</summary>
     /// <returns>The account name, or BanchoBot when the account is unavailable.</returns>
@@ -55,6 +55,7 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
         }
 
         string[] tokens = Tokenize(message);
+
         if (tokens.Length == 0)
         {
             return null;
@@ -76,19 +77,23 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
         => message.StartsWith("!mp", StringComparison.OrdinalIgnoreCase) && (message.Length == 3 || char.IsWhiteSpace(message[3]));
 
     internal static bool IsPasswordCommand(string message)
-        => message.StartsWith('!') && Tokenize(message) is [string command, string action, ..]
-            && string.Equals(command, "mp", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(action, "password", StringComparison.OrdinalIgnoreCase);
+        => message.StartsWith('!')
+           && Tokenize(message) is [{ } command, { } action, ..]
+           && string.Equals(command, "mp", StringComparison.OrdinalIgnoreCase)
+           && string.Equals(action, "password", StringComparison.OrdinalIgnoreCase);
 
     internal static IEnumerable<string> SplitReply(string text, int limit)
     {
         limit = limit > 0 ? limit : ChatConfig.DefaultMessageLengthLimit;
+
         foreach (string line in text.Replace("\r", string.Empty, StringComparison.Ordinal).Split('\n').Where(line => line.Length > 0))
         {
             string remainder = line;
+
             while (remainder.Length > limit)
             {
                 yield return remainder[..limit];
+
                 remainder = remainder[limit..];
             }
 
@@ -127,10 +132,12 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
         GameConfig config = scope.ServiceProvider.GetService<ConfigManager>()?.TryGet<GameConfig>() ?? new GameConfig();
         int mode = ScoreModeUtils.GetScoreMode(player.Activity.Mode, player.Activity.Mods.Select(mod => new APIMod(mod)), config);
         int limit = 1;
+
         while (true)
         {
             IReadOnlyList<Score> recent = await scores.GetRecentByUserIdAndModeAsync(player.Id, mode, limit).ConfigureAwait(false);
             Score? score = recent.FirstOrDefault(candidate => includeFailed || candidate.Passed);
+
             if (score is not null)
             {
                 return FormattableString.Invariant($"Played at {score.EndedAt:yyyy-MM-dd HH:mm}\n{score.Pp:N2}pp {score.Accuracy:P2} {score.TotalScore:N0}");
@@ -162,13 +169,15 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
     private async Task<string> MakeRoomAsync(IPlayer player, string[] args)
     {
         string name = string.Join(' ', args).Trim();
+
         if (name.Length is < 1 or > 100)
         {
             return "Usage: !mp make <name> (1-100 characters).";
         }
 
         Objects.Rooms.IRoom? room = await rooms.CreateTournamentRoomAsync(player, name).ConfigureAwait(false);
-        return room is null ? "Could not create a room. Leave your current room and check the active tournament room limit."
+        return room is null
+            ? "Could not create a room. Leave your current room and check the active tournament room limit."
             : FormattableString.Invariant($"Created {(room.TournamentMode ? "tournament room" : "room")} {room.RoomId}: {name} (match {room.MatchId}).");
     }
 }

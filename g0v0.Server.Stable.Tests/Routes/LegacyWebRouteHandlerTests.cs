@@ -118,6 +118,7 @@ public partial class LegacyWebRouteHandlerTests
         string body = await ExecuteAsync(handler, context);
 
         Assert.That(context.Response.StatusCode, Is.EqualTo(401));
+
         if (string.Equals(route, "rating", StringComparison.Ordinal))
         {
             Assert.That(body, Is.EqualTo("auth fail"));
@@ -236,6 +237,7 @@ public partial class LegacyWebRouteHandlerTests
     public async Task MissingOrInvalidReplaysReturnAnEmpty404(string failure)
     {
         ConfigureReplay(string.Equals(failure, "truncated", StringComparison.Ordinal) ? [0, 1, 2] : CreateReplay([1, 2, 3]));
+
         if (string.Equals(failure, "score", StringComparison.Ordinal))
         {
             _scores.Setup(repository => repository.GetByIdAsync(42)).ReturnsAsync((Score?)null);
@@ -261,7 +263,7 @@ public partial class LegacyWebRouteHandlerTests
     {
         using Image<Rgba32> image = new(2, 2);
         using MemoryStream png = new();
-        image.SaveAsPng(png);
+        await image.SaveAsPngAsync(png);
         byte[]? uploaded = null;
         string? key = null;
         Screenshot? record = null;
@@ -383,6 +385,7 @@ public partial class LegacyWebRouteHandlerTests
     private static byte[] CreateReplay(byte[] frames)
     {
         using MemoryStream stream = new();
+
         using (SerializationWriter writer = new(stream, leaveOpen: true))
         {
             writer.Write((byte)0);
@@ -390,6 +393,7 @@ public partial class LegacyWebRouteHandlerTests
             writer.Write(Checksum);
             writer.Write("player one");
             writer.Write("replay checksum");
+
             for (int i = 0; i < 6; i++)
             {
                 writer.Write((ushort)123);

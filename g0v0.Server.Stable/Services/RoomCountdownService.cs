@@ -28,6 +28,7 @@ public sealed class RoomCountdownService(
     public string Schedule(IRoom room, int seconds, bool startMatch)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seconds);
+
         lock (_lock)
         {
             _timers[(room, startMatch)] = new Countdown(clock.GetUtcNow().AddSeconds(seconds), seconds);
@@ -65,6 +66,7 @@ public sealed class RoomCountdownService(
             const int ticksPerSecond = 4;
             using PeriodicTimer timer = new(TimeSpan.FromSeconds(1) / ticksPerSecond, clock);
             int ticks = 0;
+
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
                 if (++ticks == ticksPerSecond)
@@ -103,6 +105,7 @@ public sealed class RoomCountdownService(
     private async Task SweepCountdownsAsync(CancellationToken cancellationToken)
     {
         KeyValuePair<(IRoom Room, bool Start), Countdown>[] snapshot;
+
         lock (_lock)
         {
             if (_timers.Count == 0)
@@ -116,6 +119,7 @@ public sealed class RoomCountdownService(
         foreach (KeyValuePair<(IRoom Room, bool Start), Countdown> timer in snapshot)
         {
             IRoom room = timer.Key.Room;
+
             if (!ReferenceEquals(rooms.GetRoom(room.MatchId), room) || room.IsDisposed)
             {
                 Cancel(room);
@@ -128,6 +132,7 @@ public sealed class RoomCountdownService(
             }
 
             await room.RoomLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+
             try
             {
                 if (!ReferenceEquals(rooms.GetRoom(room.MatchId), room) || room.IsDisposed)
@@ -137,7 +142,7 @@ public sealed class RoomCountdownService(
                 }
 
                 // Waiting for the room lock can span multiple ticks. Only announce the current second.
-                if (timer.Value.DueSeconds(clock.GetUtcNow(), timer.Key.Start) is not int seconds)
+                if (timer.Value.DueSeconds(clock.GetUtcNow(), timer.Key.Start) is not { } seconds)
                 {
                     continue;
                 }
@@ -200,6 +205,7 @@ public sealed class RoomCountdownService(
         internal int? DueSeconds(DateTimeOffset now, bool startMatch)
         {
             int seconds = (int)Math.Ceiling((Deadline - now).TotalSeconds);
+
             if (seconds <= 0)
             {
                 return 0;

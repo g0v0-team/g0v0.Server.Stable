@@ -20,16 +20,19 @@ public class PacketStartSpectating : IClientPacket
     public async Task<IPacket[]> Handle(IPlayer player, IPacketFacade facade)
     {
         IPlayer? target = facade.PlayerManager.GetPlayer(TargetId);
-        if (target is { IsRestricted: false } && !ReferenceEquals(target, player))
+
+        if (target is not { IsRestricted: false } || ReferenceEquals(target, player))
         {
-            if (player.IsTourneyClient)
-            {
-                await facade.RoomManager.ExecuteAsync(target, room => room.CanObserve(player) ? player.WatchPlayer(target) : Task.CompletedTask);
-            }
-            else
-            {
-                await player.WatchPlayer(target);
-            }
+            return [];
+        }
+
+        if (player.IsTourneyClient)
+        {
+            await facade.RoomManager.ExecuteAsync(target, room => room.CanObserve(player) ? player.WatchPlayer(target) : Task.CompletedTask);
+        }
+        else
+        {
+            await player.WatchPlayer(target);
         }
 
         return [];
