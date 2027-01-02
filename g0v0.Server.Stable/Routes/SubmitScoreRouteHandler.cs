@@ -75,6 +75,7 @@ namespace g0v0.Server.Stable.Routes;
 /// <param name="beatmaps">The beatmap repository.</param>
 /// <param name="fetcher">Fetches missing beatmap metadata.</param>
 /// <param name="players">The online player registry.</param>
+/// <param name="rooms">Resolves the room and playlist item for room scores.</param>
 /// <param name="rulesets">The installed rulesets.</param>
 /// <param name="storage">The replay storage service.</param>
 /// <param name="queue">The background processing queue.</param>
@@ -90,6 +91,7 @@ public sealed class SubmitScoreRouteHandler(
     IBeatmapRepository beatmaps,
     IFetcher fetcher,
     IPlayerManager players,
+    IRoomManager rooms,
     RulesetManager rulesets,
     IStorageService storage,
     ScoreProcessingQueue queue,
@@ -205,6 +207,12 @@ public sealed class SubmitScoreRouteHandler(
         Score? score = lease.ScoreId is null ? null : await scores.GetByIdAsync(lease.ScoreId.Value);
         if (score == null)
         {
+            if (await rooms.TakeScoreReferenceAsync(player, draft.BeatmapId).ConfigureAwait(false) is { RoomId: > 0 and <= int.MaxValue } reference)
+            {
+                draft.RoomId = (int)reference.RoomId;
+                draft.PlaylistItemId = reference.PlaylistItemId;
+            }
+
             score = draft;
             await scores.CreateAsync(score);
             lease.ScoreId = score.Id;

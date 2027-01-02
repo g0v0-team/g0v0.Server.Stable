@@ -368,6 +368,7 @@ public sealed partial class Room : IRoom, IDisposable
             if (slot.Player != null && slot.Status != SlotStatus.NoMap)
             {
                 slot.Status = SlotStatus.Playing;
+                _manager.RegisterScoreReference(slot.Player.Id, RoomId, started.ID, started.BeatmapID);
             }
         }
 

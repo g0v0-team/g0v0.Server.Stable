@@ -1,6 +1,7 @@
 // Copyright (c) GooGuTeam. License under MIT License. See LICENSE in the project root for license information.
 
 using g0v0.Server.Common.Database.Models;
+using g0v0.Server.Stable.Manager;
 using g0v0.Server.Stable.Objects.Players;
 using g0v0.Server.Stable.Objects.Rooms;
 using g0v0.Server.Stable.Packets.Client;
@@ -90,5 +91,41 @@ public partial class RoomManagerTests
 
         MultiplayerEvent started = _eventRepository.Events.Single(e => string.Equals(e.EventType, "game_started", StringComparison.Ordinal));
         Assert.That(started.EventDetail, Is.EqualTo("{\"room_type\":\"team_versus\",\"teams\":{\"1\":\"red\",\"2\":\"blue\"}}"));
+    }
+
+    [Test]
+    public async Task StartingRoundRegistersScoreReferencesForPlayingPlayers()
+    {
+        (Player host, Player guest, IRoom room) = await PairAsync();
+        long playlistItemId = room.CurrentItem!.ID;
+        await SendAsync(host, new PacketMatchReady());
+        await SendAsync(host, new PacketMatchStart());
+
+        RoomScoreReference? hostReference = await _rooms.TakeScoreReferenceAsync(host, 11);
+        RoomScoreReference? guestReference = await _rooms.TakeScoreReferenceAsync(guest, 11);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hostReference, Is.EqualTo(new RoomScoreReference(room.RoomId, playlistItemId)));
+            Assert.That(guestReference, Is.EqualTo(new RoomScoreReference(room.RoomId, playlistItemId)));
+        });
+        Assert.That(await _rooms.TakeScoreReferenceAsync(host, 11), Is.Null);
+    }
+
+    [Test]
+    public async Task ScoreReferenceRequiresMatchingBeatmapAndExpires()
+    {
+        (Player host, _, IRoom room) = await PairAsync();
+        long playlistItemId = room.CurrentItem!.ID;
+        await SendAsync(host, new PacketMatchReady());
+        await SendAsync(host, new PacketMatchStart());
+
+        Assert.That(await _rooms.TakeScoreReferenceAsync(host, 22), Is.Null);
+        Assert.That(await _rooms.TakeScoreReferenceAsync(host, 11), Is.EqualTo(new RoomScoreReference(room.RoomId, playlistItemId)));
+
+        await SendAsync(host, new PacketMatchReady());
+        await SendAsync(host, new PacketMatchStart());
+        _clock.UtcNow += TimeSpan.FromMinutes(16);
+        Assert.That(await _rooms.TakeScoreReferenceAsync(host, 11), Is.Null);
     }
 }

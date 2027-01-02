@@ -31,6 +31,7 @@ public partial class SubmitScoreRouteHandlerTests
     private readonly Mock<IScoreRepository> _scores = new();
     private readonly Mock<IBeatmapRepository> _beatmaps = new();
     private readonly Mock<IStorageService> _storage = new();
+    private readonly Mock<IRoomManager> _rooms = new();
     private ServiceProvider _services = null!;
     private ScoreProcessingQueue _queue = null!;
     private StableScoreSubmissionTracker _submissions = null!;
@@ -52,6 +53,9 @@ public partial class SubmitScoreRouteHandlerTests
         _scores.Reset();
         _beatmaps.Reset();
         _storage.Reset();
+        _rooms.Reset();
+        _rooms.Setup(r => r.TakeScoreReferenceAsync(It.IsAny<IPlayer>(), It.IsAny<int>()))
+            .ReturnsAsync((RoomScoreReference?)null);
         _configPath = Path.Combine(Path.GetTempPath(), "stable-score-config-" + Guid.NewGuid());
         Directory.CreateDirectory(Path.Combine(_configPath, "config"));
         File.WriteAllText(Path.Combine(_configPath, "config", "general.json"), "{}");
@@ -97,6 +101,7 @@ public partial class SubmitScoreRouteHandlerTests
             _beatmaps.Object,
             Mock.Of<IFetcher>(),
             players,
+            _rooms.Object,
             new RulesetManager("missing"),
             _storage.Object,
             _queue,
@@ -145,6 +150,22 @@ public partial class SubmitScoreRouteHandlerTests
         DefaultHttpContext context = await Context();
         await _handler.HandleAsync(context);
         Assert.That(_saved!.Mode, Is.EqualTo(expectedMode));
+    }
+
+    [Test]
+    public async Task AttachesRoomPlaylistReferenceToSubmittedScore()
+    {
+        _rooms.Setup(r => r.TakeScoreReferenceAsync(It.IsAny<IPlayer>(), 2))
+            .ReturnsAsync(new RoomScoreReference(77, 88));
+        DefaultHttpContext context = await Context();
+        await _handler.HandleAsync(context);
+        Assert.Multiple(() =>
+        {
+            Assert.That(_saved, Is.Not.Null);
+            Assert.That(_saved!.RoomId, Is.EqualTo(77));
+            Assert.That(_saved.PlaylistItemId, Is.EqualTo(88));
+        });
+        _rooms.Verify(r => r.TakeScoreReferenceAsync(It.Is<IPlayer>(player => player.Id == 1), 2), Times.Once);
     }
 
     [Test]

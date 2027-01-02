@@ -93,6 +93,14 @@ public interface IRoomManager
     Task SendRoomInfoAsync(IPlayer player, int matchId);
 
     /// <summary>
+    /// Consumes the room playlist item a player's submitted score was played for.
+    /// </summary>
+    /// <param name="player">The session submitting the score.</param>
+    /// <param name="beatmapId">The beatmap the score was played on.</param>
+    /// <returns>The room and playlist item, or <see langword="null"/> when the score is not from a room round.</returns>
+    Task<RoomScoreReference?> TakeScoreReferenceAsync(IPlayer player, int beatmapId);
+
+    /// <summary>
     /// Adds or removes a tournament observer without occupying a player slot.
     /// </summary>
     /// <param name="player">The acting session.</param>

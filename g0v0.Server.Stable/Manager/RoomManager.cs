@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using g0v0.Server.Common.Communication;
 using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
@@ -24,6 +25,8 @@ namespace g0v0.Server.Stable.Manager;
 /// </summary>
 public sealed partial class RoomManager : IRoomManager, IDisposable
 {
+    private const int MaxPendingScoresPerUser = 4;
+    private static readonly TimeSpan PendingScoreLifetime = TimeSpan.FromMinutes(15);
     private readonly ILogger<RoomManager> _logger;
     private readonly IServiceScopeFactory _scopes;
     private readonly IPlayerManager _players;
@@ -33,6 +36,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
     private readonly StableConfig _config;
     private readonly ConcurrentDictionary<StableRoom, DateTimeOffset> _retainedRooms = new();
     private readonly SemaphoreSlim _membershipLock = new(1, 1);
+    private readonly ConcurrentDictionary<int, ConcurrentQueue<PendingRoomScore>> _pendingScores = new();
     private readonly ConcurrentDictionary<int, StableRoom> _rooms = new();
     private readonly ConcurrentDictionary<IPlayer, StableRoom> _members = new(ReferenceEqualityComparer.Instance);
     private readonly ConcurrentDictionary<IPlayer, StableRoom> _observers = new(ReferenceEqualityComparer.Instance);
@@ -249,6 +253,52 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
     }
 
     /// <inheritdoc/>
+    public Task<RoomScoreReference?> TakeScoreReferenceAsync(IPlayer player, int beatmapId)
+    {
+        if (!_pendingScores.TryGetValue(player.Id, out ConcurrentQueue<PendingRoomScore>? queue))
+        {
+            return Task.FromResult<RoomScoreReference?>(null);
+        }
+
+        DateTimeOffset cutoff = UtcNow - PendingScoreLifetime;
+        PendingRoomScore? matched = null;
+        lock (queue)
+        {
+            int count = queue.Count;
+            for (int index = 0; index < count; index++)
+            {
+                if (!queue.TryDequeue(out PendingRoomScore candidate))
+                {
+                    break;
+                }
+
+                if (candidate.RegisteredAt < cutoff)
+                {
+                    continue;
+                }
+
+                if (matched is null && candidate.BeatmapId == beatmapId)
+                {
+                    matched = candidate;
+                }
+                else
+                {
+                    queue.Enqueue(candidate);
+                }
+            }
+        }
+
+        if (queue.IsEmpty)
+        {
+            _pendingScores.TryRemove(new KeyValuePair<int, ConcurrentQueue<PendingRoomScore>>(player.Id, queue));
+        }
+
+        return Task.FromResult(matched is { } found
+            ? new RoomScoreReference(found.RoomId, found.PlaylistItemId)
+            : (RoomScoreReference?)null);
+    }
+
+    /// <inheritdoc/>
     public async Task WatchRoomAsync(IPlayer player, int matchId, bool join)
     {
         if (!player.IsTourneyClient)
@@ -388,6 +438,19 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
         foreach (StableRoom room in _rooms.Values)
         {
             room.Dispose();
+        }
+    }
+
+    internal void RegisterScoreReference(int userId, long roomId, long playlistItemId, int beatmapId)
+    {
+        ConcurrentQueue<PendingRoomScore> queue = _pendingScores.GetOrAdd(userId, static _ => new ConcurrentQueue<PendingRoomScore>());
+        DateTimeOffset now = UtcNow;
+        lock (queue)
+        {
+            queue.Enqueue(new PendingRoomScore(roomId, playlistItemId, beatmapId, now));
+            while (queue.Count > MaxPendingScoresPerUser && queue.TryDequeue(out _))
+            {
+            }
         }
     }
 
@@ -585,4 +648,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
             _logger.LogError(exception, "Could not remove disconnected Stable session {UserId} from multiplayer.", player.Id);
         }
     }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct PendingRoomScore(long RoomId, long PlaylistItemId, int BeatmapId, DateTimeOffset RegisteredAt);
 }
