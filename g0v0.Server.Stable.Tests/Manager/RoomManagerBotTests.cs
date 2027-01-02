@@ -18,6 +18,31 @@ namespace g0v0.Server.Stable.Tests.Manager;
 public partial class RoomManagerTests
 {
     [Test]
+    public async Task LinkCommandReturnsTheMatchHistoryUrlForRoomMembers()
+    {
+        (Player host, Player guest, IRoom room) = await PairAsync();
+        string expected = FormattableString.Invariant($"Match history: http://localhost:8000/multiplayer/rooms/{room.RoomId}/events");
+        Assert.That(await CommandAsync(host, room, "link"), Is.EqualTo(expected));
+        Assert.That(await CommandAsync(guest, room, "link"), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task CreatingARoomAnnouncesItsMatchHistoryLink()
+    {
+        Player host = Player(1);
+        IRoom room = await CreateAsync(host);
+        string expected = FormattableString.Invariant($"Match history: http://localhost:8000/multiplayer/rooms/{room.RoomId}/events");
+        ServerPackets.PacketSendMessage message = Packets(host).OfType<ServerPackets.PacketSendMessage>().Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(message.Message.SenderId, Is.EqualTo(3));
+            Assert.That(message.Message.Recipient, Is.EqualTo("#multiplayer"));
+            Assert.That(message.Message.Text, Is.EqualTo(expected));
+        });
+        _chatRepository.Verify(repository => repository.CreateMessageAsync(room.Channel.ChannelId!.Value, 3, expected, MessageType.Plain, null), Times.Once);
+    }
+
+    [Test]
     public async Task CommandsRequireRoomMembershipAndOnlyTheHostCanGrantRefereePrivileges()
     {
         (Player host, Player guest, IRoom room) = await PairAsync();

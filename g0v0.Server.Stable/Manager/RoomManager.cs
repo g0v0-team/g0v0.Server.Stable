@@ -505,6 +505,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
                     AttachLifecycle(host);
                     _rooms[id] = room;
                     BroadcastLobby(room, new PacketNewMatch { Match = room.GetMatch() });
+                    await _chat.SendBotMessageAsync(room.Channel, room.GetMatchHistoryLink()).ConfigureAwait(false);
                 }
                 finally
                 {
