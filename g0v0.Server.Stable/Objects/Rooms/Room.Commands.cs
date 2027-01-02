@@ -35,7 +35,7 @@ public sealed partial class Room
     {
         bool host = actor.Id == _hostUserId;
         bool playlistList = string.Equals(command, "playlist", StringComparison.Ordinal) && string.Equals(args.FirstOrDefault(), "list", StringComparison.OrdinalIgnoreCase);
-        if (command is not ("settings" or "listrefs") && !playlistList && !host && !_referees.Contains(actor.Id))
+        if (command is not ("settings" or "listrefs" or "link") && !playlistList && !host && !_referees.Contains(actor.Id))
         {
             return PermissionDenied;
         }
@@ -58,6 +58,8 @@ public sealed partial class Room
                 return await PlaylistAsync(actor, args).ConfigureAwait(false);
             case "listrefs":
                 return await ListRefereesAsync().ConfigureAwait(false);
+            case "link":
+                return GetMatchHistoryLink();
             case "name":
                 return await RenameAsync(args).ConfigureAwait(false);
             case "password":
@@ -112,6 +114,13 @@ public sealed partial class Room
             default:
                 return "Unknown mp subcommand. Send !mp help for usage.";
         }
+    }
+
+    internal string GetMatchHistoryLink()
+    {
+        using IServiceScope scope = _scopes.CreateScope();
+        GeneralConfig config = scope.ServiceProvider.GetService<ConfigManager>()?.TryGet<GeneralConfig>() ?? new GeneralConfig();
+        return FormattableString.Invariant($"Match history: {config.WebUrl}multiplayer/rooms/{RoomId}/events");
     }
 
     private static bool TryDelay(string[] args, int defaultSeconds, out int seconds)

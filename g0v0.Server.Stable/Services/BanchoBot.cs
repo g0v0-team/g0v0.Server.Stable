@@ -30,7 +30,7 @@ public sealed class BanchoBot(IServiceScopeFactory scopes, IRoomManager rooms)
         !mp playlist add <id> <beatmap_id> [ruleset_id] [mods]
         !mp playlist edit <id> beatmap=xxx ruleset_id=xxx mods=xxx
         !mp playlist remove <id> | list
-        !mp start [seconds] | abort | timer [seconds] | aborttimer
+        !mp start [seconds] | abort | timer [seconds] | aborttimer | link
         Room changes require the host or a referee. Only the host can change referees.
         """;
 
