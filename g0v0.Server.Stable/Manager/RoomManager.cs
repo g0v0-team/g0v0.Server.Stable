@@ -5,6 +5,7 @@ using System.Globalization;
 using g0v0.Server.Common.Communication;
 using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
+using g0v0.Server.Common.Multiplayer;
 using g0v0.Server.Common.Rulesets;
 using g0v0.Server.Stable.Objects.Players;
 using g0v0.Server.Stable.Objects.Rooms;
@@ -490,6 +491,7 @@ public sealed partial class RoomManager : IRoomManager, IDisposable
                     .GetOrCreateMultiplayerChannelAsync(stored.Id).ConfigureAwait(false);
                 await repository.UpdateRoomChannelId(stored.Id, channel.ChannelId).ConfigureAwait(false);
                 stored.ChannelId = channel.ChannelId;
+                await MultiplayerRoomEventLogger.RoomCreatedAsync(_scopes, _logger, stored.Id, host.Id).ConfigureAwait(false);
                 room = new StableRoom(stored, checked((short)id), normalized, this, _scopes, _chat, _rulesets);
                 await room.RoomLock.WaitAsync().ConfigureAwait(false);
                 try

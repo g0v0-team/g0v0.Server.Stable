@@ -3,6 +3,7 @@
 using g0v0.Server.Common.Database.Models;
 using g0v0.Server.Common.Database.Repository;
 using g0v0.Server.Common.Fetching;
+using g0v0.Server.Common.Multiplayer;
 using g0v0.Server.Common.Rulesets;
 using g0v0.Server.Stable.Manager;
 using g0v0.Server.Stable.Objects.Chats;
@@ -371,6 +372,13 @@ public sealed partial class Room : IRoom, IDisposable
         }
 
         _match.InProgress = true;
+        await MultiplayerRoomEventLogger.GameStartedAsync(
+            _scopes,
+            scope.ServiceProvider.GetService<ILogger<Room>>(),
+            RoomId,
+            started.ID,
+            IsTeamMode(_match.TeamType) ? MatchType.TeamVersus : MatchType.HeadToHead,
+            BuildTeams()).ConfigureAwait(false);
         BroadcastGameplay(new PacketMatchStart { Match = GetMatch(includePassword: true) });
         BroadcastState();
     }
@@ -606,6 +614,12 @@ public sealed partial class Room : IRoom, IDisposable
             throw;
         }
 
+        await MultiplayerRoomEventLogger.PlayerJoinedAsync(
+            _scopes,
+            scope.ServiceProvider.GetService<ILogger<Room>>(),
+            RoomId,
+            player.Id).ConfigureAwait(false);
+
         slot.Player = player;
         slot.Status = SlotStatus.NotReady;
         slot.Team = DefaultTeam(_match.TeamType);
@@ -620,8 +634,17 @@ public sealed partial class Room : IRoom, IDisposable
         }
         else if (deadline.HasValue)
         {
+            int? previousHostId = _hostUserId;
             _manager.CancelRetention(this);
             AssignHost(player);
+            if (previousHostId != player.Id)
+            {
+                await MultiplayerRoomEventLogger.HostChangedAsync(
+                    _scopes,
+                    scope.ServiceProvider.GetService<ILogger<Room>>(),
+                    RoomId,
+                    player.Id).ConfigureAwait(false);
+            }
         }
 
         player.Enqueue(new PacketMatchJoinSuccess { Match = GetMatch(includePassword: true) });
@@ -634,7 +657,7 @@ public sealed partial class Room : IRoom, IDisposable
         await PersistSelectionAsync(_match, newSelection: true).ConfigureAwait(false);
     }
 
-    internal async Task LeaveAsync(IPlayer player, bool locked = false)
+    internal async Task LeaveAsync(IPlayer player, bool locked = false, bool kicked = false)
     {
         RoomSlot? slot = FindSlot(player);
         if (slot is null)
@@ -645,6 +668,16 @@ public sealed partial class Room : IRoom, IDisposable
         using IServiceScope scope = _scopes.CreateScope();
         IRoomRepository repository = scope.ServiceProvider.GetRequiredService<IRoomRepository>();
         await repository.RemoveUserFromRoom(RoomId, player.Id).ConfigureAwait(false);
+        ILogger<Room>? logger = scope.ServiceProvider.GetService<ILogger<Room>>();
+        if (kicked)
+        {
+            await MultiplayerRoomEventLogger.PlayerKickedAsync(_scopes, logger, RoomId, player.Id).ConfigureAwait(false);
+        }
+        else
+        {
+            await MultiplayerRoomEventLogger.PlayerLeftAsync(_scopes, logger, RoomId, player.Id).ConfigureAwait(false);
+        }
+
         await _chat.LeaveMultiplayerChannelAsync(player, Channel).ConfigureAwait(false);
         slot.Reset(status: locked ? SlotStatus.Locked : SlotStatus.Open);
         _manager.ForgetPlayer(player, this);
@@ -652,7 +685,15 @@ public sealed partial class Room : IRoom, IDisposable
         {
             scope.ServiceProvider.GetRequiredService<RoomCountdownService>().Cancel(this);
             Host = null;
-            _match.InProgress = false;
+            if (_match.InProgress)
+            {
+                _match.InProgress = false;
+                if (CurrentItem is { } item)
+                {
+                    await MultiplayerRoomEventLogger.GameAbortedAsync(_scopes, logger, RoomId, item.ID).ConfigureAwait(false);
+                }
+            }
+
             if (!_closing && _manager.TryRetain(this, out DateTimeOffset deadline))
             {
                 _hostUserId = CreatorId;
@@ -683,6 +724,11 @@ public sealed partial class Room : IRoom, IDisposable
         await repository.UpdateRoomStatus(RoomId, MultiplayerRoomState.Closed).ConfigureAwait(false);
         await repository.UpdateRoomHost(RoomId, hostUserId: null).ConfigureAwait(false);
         await repository.SetRoomEndDate(RoomId, _manager.UtcNow).ConfigureAwait(false);
+        await MultiplayerRoomEventLogger.RoomDisbandedAsync(
+            _scopes,
+            scope.ServiceProvider.GetService<ILogger<Room>>(),
+            RoomId,
+            _hostUserId).ConfigureAwait(false);
         HashSet<IPlayer> observers = new(_observers, ReferenceEqualityComparer.Instance);
         foreach (IPlayer observer in observers)
         {
@@ -727,6 +773,33 @@ public sealed partial class Room : IRoom, IDisposable
         : frame is { ComboPortion: { } combo, BonusPortion: { } bonus }
           && double.IsFinite(combo) && double.IsFinite(bonus);
 
+    private Dictionary<int, string> BuildTeams()
+    {
+        Dictionary<int, string> teams = new();
+
+        foreach (RoomSlot slot in _slots)
+        {
+            if (slot.Player is not { } player)
+            {
+                continue;
+            }
+
+            string? team = slot.Team switch
+            {
+                MatchTeam.Red => "red",
+                MatchTeam.Blue => "blue",
+                _ => null,
+            };
+
+            if (team != null)
+            {
+                teams[player.Id] = team;
+            }
+        }
+
+        return teams;
+    }
+
     private bool MatchesPassword(string password)
     {
         // Stable sends the escaped osump:// path verbatim. Keep literal percent signs in typed passwords.
@@ -756,6 +829,11 @@ public sealed partial class Room : IRoom, IDisposable
         using IServiceScope scope = _scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IRoomRepository>().UpdateRoomHost(RoomId, player.Id).ConfigureAwait(false);
         AssignHost(player);
+        await MultiplayerRoomEventLogger.HostChangedAsync(
+            _scopes,
+            scope.ServiceProvider.GetService<ILogger<Room>>(),
+            RoomId,
+            player.Id).ConfigureAwait(false);
     }
 
     private void AssignHost(IPlayer player)
@@ -837,6 +915,7 @@ public sealed partial class Room : IRoom, IDisposable
     private async Task FinishAsync(bool aborted)
     {
         using IServiceScope scope = _scopes.CreateScope();
+        long? playlistItemId = CurrentItem?.ID;
         await scope.ServiceProvider.GetRequiredService<IRoomRepository>()
             .UpdateRoomStatus(RoomId, MultiplayerRoomState.Open).ConfigureAwait(false);
         BroadcastGameplay(aborted ? new PacketMatchAbort() : new PacketMatchComplete());
@@ -850,6 +929,19 @@ public sealed partial class Room : IRoom, IDisposable
 
             slot.Loaded = false;
             slot.Skipped = false;
+        }
+
+        if (playlistItemId is { } itemId)
+        {
+            ILogger<Room>? logger = scope.ServiceProvider.GetService<ILogger<Room>>();
+            if (aborted)
+            {
+                await MultiplayerRoomEventLogger.GameAbortedAsync(_scopes, logger, RoomId, itemId).ConfigureAwait(false);
+            }
+            else
+            {
+                await MultiplayerRoomEventLogger.GameCompletedAsync(_scopes, logger, RoomId, itemId).ConfigureAwait(false);
+            }
         }
 
         if (!aborted && _playlist.Exists(item => !item.Expired))

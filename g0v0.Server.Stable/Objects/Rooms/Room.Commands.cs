@@ -703,7 +703,7 @@ public sealed partial class Room
 
                 foreach (IPlayer session in Channel.GetMembers().Where(member => member.Id == user.Id))
                 {
-                    await LeaveAsync(session).ConfigureAwait(false);
+                    await LeaveAsync(session, kicked: true).ConfigureAwait(false);
                     await ObserveAsync(session, join: false).ConfigureAwait(false);
                     session.Enqueue(new PacketUpdateMatch { Match = GetMatch() });
                 }

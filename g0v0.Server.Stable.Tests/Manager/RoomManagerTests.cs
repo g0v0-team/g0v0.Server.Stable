@@ -34,6 +34,7 @@ public partial class RoomManagerTests
     private Mock<IChatRepository> _chatRepository = null!;
     private Mock<IUserRepository> _users = null!;
     private Mock<IRelationshipRepository> _relationships = null!;
+    private FakeMultiplayerEventRepository _eventRepository = null!;
     private ServiceProvider _services = null!;
     private PlayerManager _players = null!;
     private RoomManager _rooms = null!;
@@ -78,8 +79,10 @@ public partial class RoomManagerTests
         _users = new Mock<IUserRepository>();
         _users.Setup(repository => repository.GetByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => new User { Id = id, Username = $"user{id}" });
         _relationships = new Mock<IRelationshipRepository>();
+        _eventRepository = new FakeMultiplayerEventRepository();
         _services = new ServiceCollection().AddSingleton(_repository.Object).AddSingleton(_chatRepository.Object)
             .AddSingleton(_users.Object).AddSingleton(_relationships.Object)
+            .AddSingleton<IMultiplayerEventRepository>(_eventRepository)
             .AddSingleton(beatmaps.Object)
             .AddSingleton(_ => new RoomCountdownService(_rooms, _chat, _clock, NullLogger<RoomCountdownService>.Instance))
             .AddSingleton(provider => new BanchoBot(provider.GetRequiredService<IServiceScopeFactory>(), _rooms))
